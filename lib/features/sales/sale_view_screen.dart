@@ -8,6 +8,7 @@ import '../../core/dates.dart';
 import '../../core/l10n/strings.dart';
 import '../../core/money.dart';
 import '../../core/printing/print_actions.dart';
+import '../../core/printing/whatsapp_share.dart';
 import '../../core/providers.dart';
 import '../../core/quantity.dart';
 import '../../core/db/database.dart';
@@ -169,6 +170,11 @@ class _SaleViewScreenState extends ConsumerState<SaleViewScreen> {
                   onPressed: () => printSalesInvoice(context, ref, d.invoice.id),
                   icon: const Icon(Icons.print_outlined),
                   label: const Text(Strings.print),
+                ),
+                OutlinedButton.icon(
+                  onPressed: () => shareSalesInvoice(context, ref, d.invoice.id),
+                  icon: const Icon(Icons.send_outlined, color: Color(0xFF25D366)),
+                  label: const Text('واتساب'),
                 ),
                 FilledButton.icon(
                   onPressed: () => context.go('/sales/new'),

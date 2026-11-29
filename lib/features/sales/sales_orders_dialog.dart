@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -7,6 +9,10 @@ import '../../core/dates.dart';
 import '../../core/db/database.dart';
 import '../../core/l10n/strings.dart';
 import '../../core/money.dart';
+import '../../core/printing/documents.dart';
+import '../../core/printing/pdf_fonts.dart';
+import '../../core/printing/print_actions.dart';
+import '../../core/printing/whatsapp_share.dart';
 import '../../core/providers.dart';
 import '../../core/quantity.dart';
 import '../../core/services/approval_service.dart';
@@ -126,12 +132,47 @@ class _NewSoDialogState extends ConsumerState<_NewSoDialog> {
   Future<OrderLine?> _makeLine(ProductRow r) async {
     final quotes = await ref.read(sellingPolicyServiceProvider).quotes(r.product.id);
     if (!mounted) return null;
+    OrderLine line;
     if (quotes.length > 1) {
       final q = await pickSellQuote(context, quotes, r.product.nameAr);
       if (q == null || !mounted) return null;
-      return OrderLine(r, priceListId: q.quote.priceListId);
+      line = OrderLine(r, priceListId: q.quote.priceListId);
+    } else {
+      line = OrderLine(r);
     }
-    return OrderLine(r);
+    await _priceLine(line);
+    return line;
+  }
+
+  /// The chosen customer's discount (category + own) on [l], so the form
+  /// shows the price the quotation will have.
+  Future<void> _priceLine(OrderLine l) async {
+    final id = _customerId;
+    if (id == null) {
+      l.quotedPrice = null;
+      l.baseBp = null;
+      return;
+    }
+    final db = ref.read(databaseProvider);
+    final customer = await (db.select(db.customers)..where((c) => c.id.equals(id))).getSingle();
+    final policies = ref.read(sellingPolicyServiceProvider);
+    SellQuote? q;
+    try {
+      q = l.priceListId != null
+          ? await policies.quoteIn(l.priceListId!, l.row.product.id, customer: customer)
+          : (await policies.quotes(l.row.product.id, customer: customer)).firstOrNull;
+    } catch (_) {
+      q = null;
+    }
+    l.quotedPrice = q?.listPrice;
+    l.baseBp = q == null ? null : q.policyBp + q.customerBp;
+  }
+
+  Future<void> _repriceAll() async {
+    for (final l in _lines) {
+      await _priceLine(l);
+    }
+    if (mounted) setState(() {});
   }
 
   Future<void> _save() async {
@@ -194,7 +235,10 @@ class _NewSoDialogState extends ConsumerState<_NewSoDialog> {
                           for (final c in snap.data ?? const <Customer>[])
                             DropdownMenuItem(value: c.id, child: Text(c.name)),
                         ],
-                        onChanged: (v) => setState(() => _customerId = v),
+                        onChanged: (v) {
+                          setState(() => _customerId = v);
+                          _repriceAll();
+                        },
                       ),
                     ),
                   ),
@@ -219,6 +263,7 @@ class _NewSoDialogState extends ConsumerState<_NewSoDialog> {
                 create: _makeLine,
                 onChanged: () => setState(() {}),
                 withDiscount: true,
+                netPrices: true,
               ),
               const SizedBox(height: 8),
               TextField(
@@ -250,7 +295,11 @@ class _NewSoDialogState extends ConsumerState<_NewSoDialog> {
                     label: Text('العرض صالح حتى ${formatDate(_validUntil)}'),
                   ),
                 ),
-              const Text('السعر وخصم العميل يُثبَّتان عند التأكيد.', style: TextStyle(fontSize: 12)),
+              Text(
+                  _customerId == null
+                      ? 'اختر العميل ليظهر خصمه على كل صنف.'
+                      : 'الخصم المعروض = خصم فئة العميل وخصمه + الإضافي. يُثبَّت السعر عند التأكيد.',
+                  style: const TextStyle(fontSize: 12)),
             ],
           ),
         ),
@@ -342,6 +391,23 @@ class _SoDetailDialogState extends ConsumerState<_SoDetailDialog> {
         .read(paymentServiceProvider)
         .receiveAdvance(widget.orderId, amount: amount, userId: user.id));
     _adv.clear();
+  }
+
+  /// Prints the quotation (or order), or sends it as a PDF on WhatsApp to
+  /// the customer's phone.
+  Future<void> _printOrShare(SoDetail d, {required bool share}) async {
+    final db = ref.read(databaseProvider);
+    final customer = await (db.select(db.customers)..where((c) => c.id.equals(d.order.customerId))).getSingleOrNull();
+    if (!mounted) return;
+    final quote = d.order.status == SoStatus.quotation || d.order.status == SoStatus.draft;
+    final name = '${quote ? 'عرض سعر' : 'أمر بيع'} ${d.order.number}';
+    Future<Uint8List> build(PrintCompany company, PdfFonts fonts) =>
+        quotationPdf(d, company, fonts, customerPhone: customer?.phone);
+    if (share) {
+      await shareOnWhatsApp(context, ref, name: name, phone: customer?.phone, build: build);
+    } else {
+      await printDocument(context, ref, name: name, build: build);
+    }
   }
 
   /// Shows the review before approval, then freezes the prices.
@@ -539,10 +605,10 @@ class _SoDetailDialogState extends ConsumerState<_SoDetailDialog> {
                       Text(formatQty(l.line.qty)),
                       Text(formatQty(l.line.qtyDelivered)),
                       Text(formatQty(l.remaining)),
-                      Text(status == SoStatus.draft || status == SoStatus.quotation ? '—' : formatMoney(l.line.listPrice)),
-                      Text(status == SoStatus.draft || status == SoStatus.quotation ? '—' : ((l.line.policyDiscountBp + l.line.customerDiscountBp) / 100).toString()),
+                      Text((status == SoStatus.draft || status == SoStatus.quotation) && l.line.unitPrice == 0 ? '—' : formatMoney(l.line.listPrice)),
+                      Text((status == SoStatus.draft || status == SoStatus.quotation) && l.line.unitPrice == 0 ? '—' : ((l.line.policyDiscountBp + l.line.customerDiscountBp) / 100).toString()),
                       Text((l.line.extraDiscountBp / 100).toString()),
-                      Text(status == SoStatus.draft || status == SoStatus.quotation ? 'عند التأكيد' : formatMoney(l.line.unitPrice)),
+                      Text((status == SoStatus.draft || status == SoStatus.quotation) && l.line.unitPrice == 0 ? 'بلا سعر ساري' : formatMoney(l.line.unitPrice)),
                     ]),
                 ],
               ),
@@ -657,6 +723,35 @@ class _SoDetailDialogState extends ConsumerState<_SoDetailDialog> {
         ),
       ),
       actions: [
+        if (status != SoStatus.partlyDelivered && status != SoStatus.delivered)
+          TextButton.icon(
+            style: TextButton.styleFrom(foregroundColor: AppColors.bad),
+            onPressed: () async {
+              final what = status == SoStatus.quotation ? 'عرض السعر' : 'الأمر';
+              final reason = await askReason(context, title: 'حذف $what ${d.order.number} نهائياً');
+              if (reason == null || !context.mounted) return;
+              final ok = await runGuarded(context, () async {
+                await svc.delete(widget.orderId, reason: reason, user: ref.read(currentUserProvider)!);
+                return true;
+              });
+              if (ok == true && context.mounted) {
+                showToast(context, 'حُذف $what ${d.order.number}');
+                Navigator.pop(context);
+              }
+            },
+            icon: const Icon(Icons.delete_outline),
+            label: const Text('حذف'),
+          ),
+        TextButton.icon(
+          onPressed: () => _printOrShare(d, share: false),
+          icon: const Icon(Icons.print_outlined),
+          label: const Text('طباعة / PDF'),
+        ),
+        TextButton.icon(
+          onPressed: () => _printOrShare(d, share: true),
+          icon: const Icon(Icons.send_outlined, color: Color(0xFF25D366)),
+          label: const Text('إرسال واتساب (PDF)'),
+        ),
         if (status == SoStatus.quotation)
           TextButton(
             onPressed: () async {

@@ -26,6 +26,7 @@ class ProductRow {
     required this.stock,
     int? sellableStock,
     this.categoryName,
+    this.subcategoryName,
     this.brandName,
     this.unitName,
     this.unitAllowsDecimal = false,
@@ -37,6 +38,7 @@ class ProductRow {
   /// What can be sold: display-only places do not count.
   final int sellableStock;
   final String? categoryName;
+  final String? subcategoryName;
   final String? brandName;
   final String? unitName;
   final bool unitAllowsDecimal;
@@ -102,6 +104,7 @@ class ProductService {
   static const _listSql = '''
     SELECT p.*,
            c.name_ar AS category_name,
+           sc.name_ar AS subcategory_name,
            b.name AS brand_name,
            u.name_ar AS unit_name,
            COALESCE(u.allow_decimal, 0) AS unit_allow_decimal,
@@ -112,6 +115,7 @@ class ProductService {
                      WHERE m.product_id = p.id AND l.is_sellable = 1 AND l.is_active = 1), 0) AS sellable_stock
     FROM products p
     LEFT JOIN categories c ON c.id = p.category_id
+    LEFT JOIN categories sc ON sc.id = p.subcategory_id
     LEFT JOIN brands b ON b.id = p.brand_id
     LEFT JOIN units u ON u.id = p.unit_id
   ''';
@@ -126,6 +130,7 @@ class ProductService {
           stock: row.read<int>('stock'),
           sellableStock: row.read<int>('sellable_stock'),
           categoryName: row.readNullable<String>('category_name'),
+          subcategoryName: row.readNullable<String>('subcategory_name'),
           brandName: row.readNullable<String>('brand_name'),
           unitName: row.readNullable<String>('unit_name'),
           unitAllowsDecimal: row.read<int>('unit_allow_decimal') == 1,

@@ -5,6 +5,7 @@ import '../db/database.dart';
 import '../digits.dart';
 import '../search_text.dart';
 import 'product_service.dart';
+import 'purchase_service.dart';
 
 /// What a search hit is, which decides where it opens.
 enum SearchKind { product, customer, supplier, sale, purchase, project }
@@ -75,7 +76,9 @@ class GlobalSearchService {
 
     if (allowed.contains(SearchKind.purchase)) {
       final rows = await (db.select(db.purchaseInvoices)
-            ..where((t) => t.number.like(like) | t.supplierInvoiceNo.like(like))
+            ..where((t) =>
+                (t.number.like(like) | t.supplierInvoiceNo.like(like)) &
+                t.number.like('%${PurchaseService.replacedMark}%').not())
             ..orderBy([(t) => OrderingTerm.desc(t.date)])
             ..limit(_perKind))
           .get();

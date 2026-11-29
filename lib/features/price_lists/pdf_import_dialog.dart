@@ -165,8 +165,9 @@ class _PdfImportDialogState extends ConsumerState<_PdfImportDialog> {
     final d = await showDatePicker(
       context: context,
       initialDate: (from ? _from : _to) ?? _from,
-      firstDate: DateTime(2020),
+      firstDate: DateTime(2000),
       lastDate: DateTime(2100),
+      helpText: from ? 'تاريخ سريان القائمة (يمكن أن يكون قديماً)' : 'آخر يوم لسريان القائمة',
     );
     if (d != null) setState(() => from ? _from = d : _to = d);
   }
@@ -345,7 +346,7 @@ class _PdfImportDialogState extends ConsumerState<_PdfImportDialog> {
                   OutlinedButton.icon(
                     onPressed: () => _pickDate(true),
                     icon: const Icon(Icons.event),
-                    label: Text('سارية من ${_date(_from)}'),
+                    label: Text('تاريخ القائمة: من ${_date(_from)} — اضغط للتغيير (يقبل تاريخاً قديماً)'),
                   ),
                   OutlinedButton.icon(
                     onPressed: () => _pickDate(false),

@@ -8,6 +8,7 @@ import '../../core/l10n/strings.dart';
 import '../../core/money.dart';
 import '../../core/printing/documents.dart';
 import '../../core/printing/print_actions.dart';
+import '../../core/printing/whatsapp_share.dart';
 import '../../core/providers.dart';
 import '../../core/quantity.dart';
 import '../../core/services/doc_types.dart';
@@ -247,6 +248,21 @@ class _OrderDetailDialogState extends ConsumerState<_OrderDetailDialog> {
       ref,
       name: '${withPrices ? 'طلب توريد داخلي' : 'طلب توريد'} ${d.order.number}',
       build: (company, fonts) => purchaseOrderPdf(d, company, fonts, withPrices: withPrices, supplierPhone: supplier?.phone),
+    );
+  }
+
+  /// The supplier's copy (no prices) as a PDF, on WhatsApp to the supplier.
+  Future<void> _shareWhatsApp() async {
+    final d = await ref.read(purchaseOrderServiceProvider).detail(widget.orderId);
+    final db = ref.read(databaseProvider);
+    final supplier = await (db.select(db.suppliers)..where((s) => s.id.equals(d.order.supplierId))).getSingleOrNull();
+    if (!mounted) return;
+    await shareOnWhatsApp(
+      context,
+      ref,
+      name: 'طلب توريد ${d.order.number}',
+      phone: supplier?.phone,
+      build: (company, fonts) => purchaseOrderPdf(d, company, fonts, withPrices: false, supplierPhone: supplier?.phone),
     );
   }
 
@@ -510,6 +526,11 @@ class _OrderDetailDialogState extends ConsumerState<_OrderDetailDialog> {
           onPressed: () => _print(withPrices: true),
           icon: const Icon(Icons.print),
           label: const Text('طباعة داخلية (بالأسعار)'),
+        ),
+        TextButton.icon(
+          onPressed: _shareWhatsApp,
+          icon: const Icon(Icons.send_outlined, color: Color(0xFF25D366)),
+          label: const Text('إرسال للمورد واتساب (PDF)'),
         ),
         TextButton(onPressed: () => Navigator.pop(context), child: const Text(Strings.close)),
       ],

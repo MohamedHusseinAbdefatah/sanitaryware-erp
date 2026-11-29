@@ -27,6 +27,7 @@ import '../../core/widgets/pickers.dart';
 import '../parties/party_form_dialog.dart';
 import '../sales/product_browser.dart';
 import 'purchase_pickers.dart';
+import '../products/new_product_button.dart';
 
 String _pct(int bp) => '${(bp / 100).toStringAsFixed(bp % 100 == 0 ? 0 : 1)}%';
 
@@ -773,6 +774,7 @@ class _PurchaseEntryScreenState extends ConsumerState<PurchaseEntryScreen> {
                     icon: const Icon(Icons.grid_view_rounded),
                     label: const Text('تصفح الأصناف (F3)'),
                   ),
+                  NewProductButton(onAdded: _add),
                   const SizedBox(width: 8),
                   OutlinedButton.icon(
                     onPressed: _fromOrder,

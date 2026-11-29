@@ -7,6 +7,7 @@ import 'doc_types.dart';
 import 'price_list_service.dart';
 import 'product_service.dart';
 import 'purchase_order_service.dart';
+import 'purchase_service.dart';
 import 'reservation_service.dart';
 import 'sales_order_service.dart';
 import 'selling_policy_service.dart';
@@ -205,7 +206,7 @@ class ProfileService {
       SELECT pi.*, COALESCE((SELECT SUM(p.amount) FROM payments p
                WHERE p.invoice_ref_type = '${RefType.purchaseInvoice}' AND p.invoice_ref_id = pi.id
                  AND ${BalanceService.countedPayment('p')}), 0) + pi.advance_used AS paid
-      FROM purchase_invoices pi WHERE pi.supplier_id = ?
+      FROM purchase_invoices pi WHERE pi.supplier_id = ? AND ${PurchaseService.notReplaced('pi')}
       ORDER BY pi.date DESC, pi.id DESC
       ''',
       variables: [Variable.withBool(pending), Variable.withInt(id)],

@@ -1,0 +1,130 @@
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:path/path.dart' as p;
+
+import '../providers.dart';
+import '../widgets/feedback.dart';
+import 'documents.dart';
+import 'pdf_fonts.dart';
+import 'print_actions.dart';
+
+/// An Egyptian mobile as WhatsApp wants it (20 and the number without its
+/// leading 0), or null when [phone] does not look like a number.
+String? whatsappNumber(String? phone) {
+  var digits = (phone ?? '').replaceAll(RegExp(r'[^0-9+]'), '');
+  if (digits.startsWith('+')) digits = digits.substring(1);
+  if (digits.startsWith('00')) digits = digits.substring(2);
+  if (digits.length < 8) return null;
+  if (digits.startsWith('0')) return '20${digits.substring(1)}';
+  if (digits.startsWith('1') && digits.length == 10) return '20$digits';
+  return digits;
+}
+
+/// A name Windows accepts for a file.
+String safeFileName(String name) => name.replaceAll(RegExp(r'[\/:*?"<>|]'), '-').trim();
+
+/// Builds the document as a PDF, saves it in the data folder's
+/// "مستندات مرسلة", puts the file on the clipboard and opens WhatsApp on
+/// the customer's or supplier's chat: paste (Ctrl+V) and send. WhatsApp
+/// Desktop cannot be handed a file directly, so pasting is the one step left.
+Future<void> shareOnWhatsApp(
+  BuildContext context,
+  WidgetRef ref, {
+  required String name,
+  required String? phone,
+  required Future<Uint8List> Function(PrintCompany company, PdfFonts fonts) build,
+}) async {
+  final file = await runGuarded(context, () async {
+    final company = await loadPrintCompany(ref);
+    final fonts = await PdfFonts.load();
+    final bytes = await build(company, fonts);
+    final dir = Directory(p.join(ref.read(databaseFileProvider).parent.path, 'مستندات مرسلة'));
+    await dir.create(recursive: true);
+    final f = File(p.join(dir.path, '${safeFileName(name)}.pdf'));
+    await f.writeAsBytes(bytes, flush: true);
+    return f;
+  });
+  if (file == null || !context.mounted) return;
+  final copied = await _copyFileToClipboard(file.path);
+  final number = whatsappNumber(phone);
+  await _openWhatsApp(number);
+  if (!context.mounted) return;
+  await showDialog<void>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: const Text('إرسال على واتساب'),
+      content: SizedBox(
+        width: 460,
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(number == null
+              ? 'لا يوجد رقم هاتف صالح؛ اختر المحادثة في واتساب.'
+              : 'فُتحت محادثة الرقم $number في واتساب.'),
+          const SizedBox(height: 8),
+          Text(copied
+              ? 'ملف PDF منسوخ: في المحادثة اضغط Ctrl+V ثم إرسال.'
+              : 'اسحب الملف من المجلد إلى المحادثة ثم إرسال.'),
+          const SizedBox(height: 8),
+          SelectableText(file.path, style: const TextStyle(fontSize: 12)),
+        ]),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Process.run('explorer', ['/select,', file.path]),
+          child: const Text('فتح المجلد'),
+        ),
+        FilledButton(onPressed: () => Navigator.pop(context), child: const Text('تم')),
+      ],
+    ),
+  );
+}
+
+Future<bool> _copyFileToClipboard(String path) async {
+  if (!Platform.isWindows) return false;
+  try {
+    final r = await Process.run('powershell', [
+      '-NoProfile',
+      '-NonInteractive',
+      '-Command',
+      'Set-Clipboard -LiteralPath \$env:ERP_SHARE_FILE',
+    ], environment: {'ERP_SHARE_FILE': path});
+    return r.exitCode == 0;
+  } catch (_) {
+    return false;
+  }
+}
+
+/// WhatsApp Desktop when it is installed, otherwise WhatsApp Web.
+Future<void> _openWhatsApp(String? number) async {
+  if (!Platform.isWindows) return;
+  var app = false;
+  try {
+    app = (await Process.run('reg', ['query', r'HKCR\whatsapp'])).exitCode == 0;
+  } catch (_) {}
+  final url = app
+      ? (number == null ? 'whatsapp://' : 'whatsapp://send?phone=$number')
+      : (number == null ? 'https://web.whatsapp.com/' : 'https://wa.me/$number');
+  try {
+    await Process.run('rundll32', ['url.dll,FileProtocolHandler', url]);
+  } catch (_) {}
+}
+
+Future<void> shareSalesInvoice(BuildContext context, WidgetRef ref, int invoiceId) async {
+  final d = await ref.read(salesServiceProvider).detail(invoiceId);
+  if (!context.mounted) return;
+  await shareOnWhatsApp(context, ref,
+      name: 'فاتورة بيع ${d.invoice.number}',
+      phone: d.customer?.phone,
+      build: (company, fonts) => salesInvoicePdf(d, company, fonts));
+}
+
+Future<void> sharePurchaseInvoice(BuildContext context, WidgetRef ref, int invoiceId) async {
+  final d = await ref.read(purchaseServiceProvider).detail(invoiceId);
+  if (!context.mounted) return;
+  await shareOnWhatsApp(context, ref,
+      name: 'فاتورة شراء ${d.invoice.number}',
+      phone: d.supplier.phone,
+      build: (company, fonts) => purchaseInvoicePdf(d, company, fonts));
+}

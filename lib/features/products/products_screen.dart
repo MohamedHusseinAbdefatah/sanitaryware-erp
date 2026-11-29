@@ -281,7 +281,7 @@ class _ProductsScreenState extends ConsumerState<ProductsScreen> {
                           DataListColumn('كود الشركة', sortValue: (r) => r.product.manufacturerCode, flex: 2,
                               (r) => Text(r.product.manufacturerCode.isEmpty ? '—' : r.product.manufacturerCode)),
                           DataListColumn('التصنيف / الماركة', flex: 3, (r) => TitleCell(
-                                r.categoryName ?? '—',
+                                r.categoryName == null ? '—' : '${r.categoryName}${r.subcategoryName == null ? '' : ' › ${r.subcategoryName}'}',
                                 subtitle: r.brandName,
                               )),
                           DataListColumn('سعر القائمة', sortValue: (r) => prices[r.product.id], numeric: true, flex: 2, (r) {

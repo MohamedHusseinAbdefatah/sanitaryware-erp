@@ -176,12 +176,13 @@ class SalesOrderService {
                 : null),
           ));
       for (final l in lines) {
-        await db.into(db.salesOrderLines).insert(SalesOrderLinesCompanion.insert(
+        final lineId = await db.into(db.salesOrderLines).insert(SalesOrderLinesCompanion.insert(
             orderId: id,
             productId: l.productId,
             qty: l.qty,
             extraDiscountBp: Value(l.extraDiscountBp),
             priceListId: Value(l.priceListId)));
+        await _price(lineId, customer);
       }
       await AuditService(db).log(action: AuditAction.create, entity: 'sales_order', entityId: id, userId: user.id);
       if (lines.any((l) => l.extraDiscountBp > cashierMaxExtraBp)) {
@@ -208,6 +209,31 @@ class SalesOrderService {
     final lines = await (db.select(db.salesOrderLines)..where((t) => t.orderId.equals(id))).get();
     final now = DateTime.now();
     return [for (final l in lines) (l, await _quote(l, customer, now))];
+  }
+
+  /// A quotation or draft line priced today: list price, the customer's
+  /// category and own discount, the extra discount and the net price, so a
+  /// quotation shows its prices and total. Confirming prices it again. A
+  /// product with no price in force (or on two lists) stays unpriced.
+  Future<void> _price(int lineId, Customer customer) async {
+    final l = await (db.select(db.salesOrderLines)..where((t) => t.id.equals(lineId))).getSingle();
+    SellQuote? q;
+    try {
+      q = await _quote(l, customer, DateTime.now());
+    } on ValidationException {
+      q = null;
+    }
+    if (q == null) return;
+    await (db.update(db.salesOrderLines)..where((t) => t.id.equals(lineId))).write(SalesOrderLinesCompanion(
+        priceListId: Value(q.quote.priceListId),
+        listPrice: Value(q.listPrice),
+        pricingType: Value(q.pricingType),
+        sellingPolicyId: Value(q.policy?.id),
+        policyDiscountBp: Value(q.policyBp),
+        customerDiscountBp: Value(q.customerBp),
+        vatStatus: Value(q.quote.priceList.vatStatus),
+        vatRateBp: Value(q.quote.priceList.vatRateBp),
+        unitPrice: Value(q.unitPrice)));
   }
 
   Future<SellQuote?> _quote(SalesOrderLine l, Customer customer, DateTime now) async {
@@ -496,14 +522,17 @@ class SalesOrderService {
                 ? (validUntil ?? now.add(const Duration(days: defaultQuoteValidityDays)))
                 : null),
           ));
+      final revCustomer = await (db.select(db.customers)..where((t) => t.id.equals(old.customerId))).getSingle();
       for (final l in await (db.select(db.salesOrderLines)..where((t) => t.orderId.equals(id))).get()) {
-        await db.into(db.salesOrderLines).insert(SalesOrderLinesCompanion.insert(
+        final lineId = await db.into(db.salesOrderLines).insert(SalesOrderLinesCompanion.insert(
               orderId: newId,
               productId: l.productId,
               qty: l.qty,
               extraDiscountBp: Value(l.extraDiscountBp),
               priceListId: Value(l.priceListId),
             ));
+        // The revision is priced as of today, like a new quotation.
+        await _price(lineId, revCustomer);
       }
       await (db.update(db.salesOrders)..where((t) => t.id.equals(id)))
           .write(SalesOrdersCompanion(status: const Value(SoStatus.revised), updatedAt: Value(now)));
@@ -539,6 +568,50 @@ class SalesOrderService {
       final lines = await (db.select(db.salesOrderLines)..where((t) => t.orderId.equals(id))).get();
       await ReservationService(db).releaseLines(lines.map((l) => l.id), userId: user.id, status: ReservationStatus.cancelled);
       await AuditService(db).log(action: AuditAction.cancel, entity: 'sales_order', entityId: id, userId: user.id);
+    });
+  }
+
+  /// Deletes a quotation or an order entered by mistake, for good: one that
+  /// nothing was delivered or paid from. A confirmed order gives back what it
+  /// held first. Links to it (a purchase order for its shortage, a revision)
+  /// are cleared; the deletion is in the audit log.
+  Future<void> delete(int id, {String reason = '', required User user}) {
+    return db.transaction(() async {
+      final order = await _order(id);
+      if (order.status == SoStatus.partlyDelivered || order.status == SoStatus.delivered) {
+        throw ValidationException('لا يُحذف أمر تم تسليم شيء منه');
+      }
+      final delivered = await (db.select(db.salesOrderDeliveries)..where((t) => t.orderId.equals(id))).get();
+      if (delivered.isNotEmpty) throw ValidationException('لا يُحذف أمر له فواتير تسليم');
+      final paid = await (db.select(db.payments)
+            ..where((t) =>
+                t.invoiceRefType.equals(RefType.salesOrder) & t.invoiceRefId.equals(id) & t.status.equals(DocStatus.active)))
+          .get();
+      if (paid.isNotEmpty) {
+        throw ValidationException('على هذا الأمر دفعة مقدمة من العميل؛ احذف الدفعة أو انقلها أولاً');
+      }
+      if (order.status == SoStatus.confirmed) await cancel(id, user: user);
+      final lineIds = [
+        for (final l in await (db.select(db.salesOrderLines)..where((t) => t.orderId.equals(id))).get()) l.id,
+      ];
+      if (lineIds.isNotEmpty) {
+        await (db.update(db.purchaseOrderLines)..where((t) => t.salesOrderLineId.isIn(lineIds)))
+            .write(const PurchaseOrderLinesCompanion(salesOrderLineId: Value(null)));
+        await (db.update(db.reservations)..where((t) => t.salesOrderLineId.isIn(lineIds)))
+            .write(const ReservationsCompanion(salesOrderLineId: Value(null)));
+      }
+      await (db.update(db.salesOrders)..where((t) => t.revisedFromId.equals(id)))
+          .write(const SalesOrdersCompanion(revisedFromId: Value(null)));
+      await (db.delete(db.salesOrderLines)..where((t) => t.orderId.equals(id))).go();
+      await (db.delete(db.salesOrders)..where((t) => t.id.equals(id))).go();
+      await AuditService(db).log(
+        action: AuditAction.delete,
+        entity: 'sales_order',
+        entityId: id,
+        userId: user.id,
+        details: '${order.number} (${order.status == SoStatus.quotation ? 'عرض سعر' : 'أمر بيع'})',
+        reason: reason.trim().isEmpty ? null : reason.trim(),
+      );
     });
   }
 

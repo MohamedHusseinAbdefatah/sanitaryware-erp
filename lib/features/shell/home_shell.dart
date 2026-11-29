@@ -11,6 +11,7 @@ import '../../core/l10n/strings.dart';
 import '../../core/providers.dart';
 import '../../core/theme.dart';
 import '../../core/version.dart';
+import '../sales/sales_orders_dialog.dart' show showNewSalesOrder;
 import 'command_palette.dart';
 import 'sections.dart';
 
@@ -99,6 +100,9 @@ class _HomeShellState extends ConsumerState<HomeShell> {
 
     return CallbackShortcuts(
       bindings: {
+        const SingleActivator(LogicalKeyboardKey.f8): () {
+          if (user != null && user.can(Perm.sell)) showNewSalesOrder(context, quotation: true);
+        },
         const SingleActivator(LogicalKeyboardKey.f9): () {
           if (user != null && user.can(Perm.sell)) context.go('/sales/new');
         },
@@ -473,6 +477,9 @@ class _UserCard extends StatelessWidget {
 }
 
 /// A quick "create" action in the top bar.
+/// The create menu's quick quotation: opens the form in place.
+const _quickQuote = 'quote:new';
+
 class _Create {
   const _Create(this.path, this.label, this.icon);
 
@@ -499,7 +506,8 @@ class _TopBar extends StatelessWidget {
   List<_Create> _creates(User u) {
     bool opens(String path) => appSections.any((s) => path.startsWith(s.path) && s.allows(u));
     return [
-      if (u.can(Perm.sell)) const _Create('/sales/orders', 'عرض سعر / أمر بيع', Icons.request_quote_outlined),
+      if (u.can(Perm.sell)) const _Create(_quickQuote, 'عرض سعر سريع (F8)', Icons.request_quote_outlined),
+      if (u.can(Perm.sell)) const _Create('/sales/orders', 'أمر بيع / عروض الأسعار', Icons.receipt_long_outlined),
       if (u.can(Perm.purchase) && opens('/purchases')) const _Create('/purchases/new', 'فاتورة شراء', Icons.add_shopping_cart),
       if (opens('/returns')) const _Create('/returns/new', 'مرتجع', Icons.assignment_return_outlined),
       if (opens('/payments')) const _Create('/payments', 'تحصيل أو دفع', Icons.payments_outlined),
@@ -572,7 +580,7 @@ class _TopBar extends StatelessWidget {
             PopupMenuButton<_Create>(
               tooltip: 'إنشاء سريع',
               position: PopupMenuPosition.under,
-              onSelected: (c) => context.go(c.path),
+              onSelected: (c) => c.path == _quickQuote ? showNewSalesOrder(context, quotation: true) : context.go(c.path),
               itemBuilder: (_) => [
                 for (final c in creates)
                   PopupMenuItem(
@@ -615,6 +623,12 @@ class _TopBar extends StatelessWidget {
             icon: const Icon(Icons.keyboard_outlined, color: AppColors.muted),
           ),
           if (u != null && u.can(Perm.sell)) ...[
+            const SizedBox(width: 6),
+            OutlinedButton.icon(
+              onPressed: () => showNewSalesOrder(context, quotation: true),
+              icon: const Icon(Icons.request_quote_outlined, size: 18),
+              label: Text(compact ? 'عرض سعر' : 'عرض سعر (F8)'),
+            ),
             const SizedBox(width: 6),
             FilledButton.icon(
               onPressed: () => context.go('/sales/new'),

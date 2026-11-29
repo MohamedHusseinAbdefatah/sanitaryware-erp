@@ -276,6 +276,21 @@ final _content = <_B>[
     'Reasons are optional, except to reopen a closed period, for a bounced cheque, rejected goods and stock adjustments.',
     'Purchase lines can be received into different places, and a line split between the showroom and the warehouse.',
   ]),
+  const _H('Quotations, sharing and quick entry (2.7)', level: 2),
+  const _L([
+    'A corrected purchase invoice stays one invoice under the same number; the replaced copy is kept for the audit '
+        'log only and hidden from every list and the search.',
+    'Quotations are priced when saved (list price, customer category and own discount, extra, net), and the form '
+        'shows each line\'s discount and net price and the list / discount / net totals. "حذف" deletes a quotation or '
+        'an order nothing was delivered from.',
+    '"عرض سعر (F8)" in the top bar and the create menu opens a new quotation from anywhere.',
+    '"صنف جديد" beside the product search on sales, purchases, quotations and purchase orders adds a missing '
+        'product and puts it on the lines.',
+    'WhatsApp: quotations, orders, purchase orders (supplier copy) and invoices are saved as PDF in the data '
+        'folder\'s "مستندات مرسلة", copied to the clipboard, and the party\'s chat opens; paste with Ctrl+V and send.',
+    'A price list\'s ⋮ menu can give all its products one product category at once; the Products list shows '
+        'category › subcategory. Price lists accept an old date on import and manual entry.',
+  ]),
   const _H('8. Returns, payments, balances and expenses'),
   const _L([
     'Sale return (anyone) back into a chosen place, keeping the price list version the goods left under; purchase '

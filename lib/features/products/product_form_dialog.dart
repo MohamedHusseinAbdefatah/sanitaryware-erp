@@ -14,10 +14,11 @@ import '../../core/widgets/feedback.dart';
 import '../../core/widgets/number_fields.dart';
 import 'product_image.dart';
 
-Future<void> showProductForm(BuildContext context, {ProductRow? existing}) {
-  return showDialog<void>(
+/// Returns the new product's id when one was added.
+Future<int?> showProductForm(BuildContext context, {ProductRow? existing, String? initialName}) {
+  return showDialog<int>(
     context: context,
-    builder: (_) => ProductFormDialog(existing: existing),
+    builder: (_) => ProductFormDialog(existing: existing, initialName: initialName),
   );
 }
 
@@ -25,7 +26,10 @@ Future<void> showProductForm(BuildContext context, {ProductRow? existing}) {
 /// prices are in price list versions, cost in FIFO layers. Opening stock is
 /// asked only when adding, with its location and actual cost.
 class ProductFormDialog extends ConsumerStatefulWidget {
-  const ProductFormDialog({super.key, this.existing});
+  const ProductFormDialog({super.key, this.existing, this.initialName});
+
+  /// Typed in a search before "new product": the name to start from.
+  final String? initialName;
 
   final ProductRow? existing;
 
@@ -37,7 +41,7 @@ class _ProductFormDialogState extends ConsumerState<ProductFormDialog> {
   final _form = GlobalKey<FormState>();
   late final Product? _p = widget.existing?.product;
   late final _code = TextEditingController(text: _p?.code);
-  late final _name = TextEditingController(text: _p?.nameAr);
+  late final _name = TextEditingController(text: _p?.nameAr ?? widget.initialName?.trim());
   late final _manufacturer = TextEditingController(text: _p?.manufacturerCode);
   late final _model = TextEditingController(text: _p?.modelNo);
   late final _description = TextEditingController(text: _p?.description);
@@ -132,21 +136,23 @@ class _ProductFormDialogState extends ConsumerState<ProductFormDialog> {
     );
     final userId = ref.read(currentUserProvider)?.id;
     final service = ref.read(productServiceProvider);
+    int? newId;
     final ok = await runGuarded(context, () async {
       if (_p == null) {
-        await service.create(
+        newId = (await service.create(
           input,
           openingQty: qtyOrZero(_opening),
           openingCost: _openingCost.text.trim().isEmpty ? null : parseMoney(_openingCost.text),
           locationId: _locationId,
           userId: userId,
-        );
+        ))
+            .id;
       } else {
         await service.update(_p.id, input, userId: userId);
       }
       return true;
     });
-    if (ok == true && mounted) Navigator.pop(context);
+    if (ok == true && mounted) Navigator.pop(context, newId);
   }
 
   Future<void> _addSubcategory() async {

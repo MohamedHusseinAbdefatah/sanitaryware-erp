@@ -3,12 +3,14 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/money.dart';
+import '../../core/pricing_math.dart';
 import '../../core/quantity.dart';
 import '../../core/services/product_service.dart';
 import '../../core/theme.dart';
 import '../../core/widgets/pickers.dart';
 import '../products/products_screen.dart';
 import 'product_browser.dart';
+import '../products/new_product_button.dart';
 
 /// One product line of a new sales order, quotation or purchase order.
 class OrderLine {
@@ -24,6 +26,23 @@ class OrderLine {
   final TextEditingController extra;
 
   int? get qtyValue => parseQty(qty.text, allowDecimal: row.unitAllowsDecimal);
+
+  /// For a customer: the list price of the version that prices the line and
+  /// the customer's category + own discount on it (points). Null until a
+  /// customer is chosen or when no version prices the product.
+  int? quotedPrice;
+  int? baseBp;
+
+  /// The extra discount typed on the line, in points (0 when blank or wrong).
+  int get extraBp => ((double.tryParse(extra.text.trim().replaceAll(',', '.')) ?? 0) * 100).round().clamp(0, 10000);
+
+  /// The price of one unit after every discount, when known.
+  int? netPrice(int? listPrice) {
+    final p = quotedPrice ?? listPrice;
+    if (p == null) return null;
+    final bp = (baseBp ?? 0) + extraBp;
+    return applyDiscount(p, bp > 10000 ? 10000 : bp);
+  }
 
   void dispose() {
     qty.dispose();
@@ -42,7 +61,12 @@ class OrderLinesEditor extends ConsumerStatefulWidget {
     required this.onChanged,
     this.withDiscount = false,
     this.inStockOnly = true,
+    this.netPrices = false,
   });
+
+  /// Sales: show each line's discount and net price (customer + extra) and
+  /// total after discount, not only at list price.
+  final bool netPrices;
 
   final List<OrderLine> lines;
 
@@ -105,16 +129,19 @@ class _OrderLinesEditorState extends ConsumerState<OrderLinesEditor> {
   Widget build(BuildContext context) {
     final prices = ref.watch(listPricesProvider).valueOrNull ?? const <int, int>{};
     var total = 0;
+    var net = 0;
     var priced = true;
     for (final l in widget.lines) {
-      final price = prices[l.row.product.id];
+      final price = l.quotedPrice ?? prices[l.row.product.id];
       final q = l.qtyValue;
       if (price == null || q == null) {
         priced = false;
         continue;
       }
       total += lineAmount(q, price);
+      net += lineAmount(q, l.netPrice(price)!);
     }
+    final net0 = widget.netPrices;
     const head = TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.muted);
 
     return CallbackShortcuts(
@@ -138,6 +165,7 @@ class _OrderLinesEditorState extends ConsumerState<OrderLinesEditor> {
               icon: const Icon(Icons.grid_view_rounded),
               label: const Text('تصفح الأصناف (F3)'),
             ),
+            NewProductButton(onAdded: _add),
           ]),
           const SizedBox(height: 10),
           Container(
@@ -161,7 +189,9 @@ class _OrderLinesEditorState extends ConsumerState<OrderLinesEditor> {
                         const SizedBox(width: 100, child: Text('سعر القائمة', style: head)),
                         const SizedBox(width: 90, child: Text('الكمية', style: head)),
                         if (widget.withDiscount) const SizedBox(width: 100, child: Text('خصم إضافي %', style: head)),
-                        const SizedBox(width: 110, child: Text('بسعر القائمة', style: head)),
+                        if (net0) const SizedBox(width: 80, child: Text('الخصم %', style: head)),
+                        if (net0) const SizedBox(width: 100, child: Text('السعر بعد الخصم', style: head)),
+                        SizedBox(width: 110, child: Text(net0 ? 'الإجمالي' : 'بسعر القائمة', style: head)),
                         const SizedBox(width: 40),
                       ]),
                     ),
@@ -176,7 +206,10 @@ class _OrderLinesEditorState extends ConsumerState<OrderLinesEditor> {
                 Text('${widget.lines.length} صنف', style: const TextStyle(fontWeight: FontWeight.w700)),
                 const Spacer(),
                 Text(
-                  'الإجمالي بسعر القائمة: ${formatMoney(total)}${priced ? '' : ' (بعض الأصناف بلا سعر ساري)'}',
+                  net0
+                      ? 'بسعر القائمة ${formatMoney(total)}  •  الخصم ${formatMoney(total - net)}  •  '
+                          'الصافي ${formatMoney(net)}${priced ? '' : ' (بعض الأصناف بلا سعر ساري)'}'
+                      : 'الإجمالي بسعر القائمة: ${formatMoney(total)}${priced ? '' : ' (بعض الأصناف بلا سعر ساري)'}',
                   style: const TextStyle(fontWeight: FontWeight.w700),
                 ),
               ]),
@@ -186,7 +219,10 @@ class _OrderLinesEditorState extends ConsumerState<OrderLinesEditor> {
     );
   }
 
-  Widget _lineRow(int i, OrderLine l, int? price) {
+  static String _pct(int bp) => bp == 0 ? '0%' : '${bp % 100 == 0 ? bp ~/ 100 : (bp / 100).toStringAsFixed(2)}%';
+
+  Widget _lineRow(int i, OrderLine l, int? listPrice) {
+    final price = l.quotedPrice ?? listPrice;
     final p = l.row.product;
     final q = l.qtyValue;
     return Container(
@@ -228,10 +264,25 @@ class _OrderLinesEditorState extends ConsumerState<OrderLinesEditor> {
                 controller: l.extra,
                 keyboardType: const TextInputType.numberWithOptions(decimal: true),
                 decoration: const InputDecoration(isDense: true, hintText: '0'),
+                onChanged: (_) => setState(() {}),
               ),
             ),
           ),
-        SizedBox(width: 110, child: Text(price == null || q == null ? '—' : formatMoney(lineAmount(q, price)))),
+        if (widget.netPrices) ...[
+          SizedBox(
+            width: 80,
+            child: Tooltip(
+              message: 'خصم العميل وفئته ${_pct(l.baseBp ?? 0)} + الإضافي ${_pct(l.extraBp)}',
+              child: Text(_pct((l.baseBp ?? 0) + l.extraBp)),
+            ),
+          ),
+          SizedBox(width: 100, child: Text(price == null ? '—' : formatMoney(l.netPrice(price)!))),
+        ],
+        SizedBox(
+            width: 110,
+            child: Text(price == null || q == null
+                ? '—'
+                : formatMoney(lineAmount(q, widget.netPrices ? l.netPrice(price)! : price)))),
         SizedBox(
           width: 40,
           child: IconButton(

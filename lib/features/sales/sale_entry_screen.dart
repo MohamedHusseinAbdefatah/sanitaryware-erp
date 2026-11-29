@@ -28,6 +28,7 @@ import '../parties/party_form_dialog.dart';
 import '../parties/parties_screen.dart';
 import 'product_browser.dart';
 import 'sale_preview_dialog.dart';
+import '../products/new_product_button.dart';
 
 /// One editable line. Text fields are parsed on every change; an invalid
 /// field shows its error and blocks saving.
@@ -609,6 +610,7 @@ class _SaleEntryScreenState extends ConsumerState<SaleEntryScreen> {
                   icon: const Icon(Icons.grid_view_rounded),
                   label: const Text('تصفح الأصناف (F3)'),
                 ),
+                NewProductButton(onAdded: _addProduct),
               ]),
             ),
             const SizedBox(height: 8),

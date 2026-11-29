@@ -2,6 +2,45 @@
 
 Versions follow `version:` in `pubspec.yaml` and `lib/core/version.dart`.
 
+## 2.7.0
+
+The client's notes after 2.6.2. No database change.
+
+- Purchase invoice correction keeps one invoice: the corrected invoice keeps
+  the same number, payments and advance follow it, and the replaced copy is
+  cancelled under "<number> (قبل التصحيح #id)". It is hidden from the
+  purchases list, the supplier's page and the quick search, and stays in the
+  audit log. Corrected again, it is still one invoice under the same number.
+- Quotations and sales orders: lines are priced when saved (list price,
+  customer category + own discount, extra, net price), so a quotation shows
+  its discount and total straight away. A revision is priced the same way.
+  The new quotation form shows each line's discount %, net price and total,
+  and "بسعر القائمة • الخصم • الصافي" at the foot, once the customer is
+  chosen. Saved prices are fixed on confirmation as before.
+- "حذف" in the quotation/order window deletes a quotation, a draft or an
+  undelivered order for good (a confirmed one is cancelled first and its held
+  stock released). It is refused once anything was delivered or an advance
+  was paid on it.
+- "صنف جديد" beside the product search on the sale, purchase, quotation and
+  purchase-order forms: add a product that isn't there yet and it goes
+  straight onto the lines. Shown to those who may add products.
+- Price lists with an old date: the date button on import (Excel/CSV and
+  PDF) and on manual entry now says it accepts an old date. The PDF import
+  goes back to 2000 like the others.
+- Categories: on a price list's ⋮ menu, "تصنيف أصناف هذه القائمة في
+  الأصناف" gives every product on the list a product category (and
+  subcategory) at once. The list's own category (فاخر، متوسط...) is renamed
+  in the menu so the two aren't confused. The Products list shows
+  "category › subcategory".
+- WhatsApp: "إرسال واتساب (PDF)" on a quotation/order, "إرسال للمورد
+  واتساب" on a purchase order (the supplier's copy, no prices), and
+  "واتساب" on sale and purchase invoices. The PDF is saved in the data
+  folder's "مستندات مرسلة", copied to the clipboard, and the customer's or
+  supplier's chat opens (WhatsApp Desktop, else WhatsApp Web). Press Ctrl+V
+  then send. Quotations and orders now print too ("طباعة / PDF").
+- Quick quotation: "عرض سعر (F8)" in the top bar beside "بيع جديد (F9)",
+  and "عرض سعر سريع (F8)" in the "إنشاء" menu.
+
 ## 2.6.2
 
 No database change.

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:drift/drift.dart' show BooleanExpressionOperators;
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -28,6 +29,7 @@ import '../../core/widgets/list_kit.dart';
 import '../../core/widgets/pickers.dart';
 import '../../core/widgets/report_view.dart';
 import 'list_type_field.dart';
+import '../products/bulk_category_dialog.dart';
 
 part 'pdf_import_dialog.dart';
 part 'selling_discounts_tab.dart';
@@ -636,6 +638,25 @@ class _VersionCard extends ConsumerWidget {
     });
   }
 
+  /// The list's category (فاخر...) is the list's own; this gives the list's
+  /// products a product category, the one the Products screen shows.
+  Future<void> _categorizeItems(BuildContext context, WidgetRef ref) async {
+    final db = ref.read(databaseProvider);
+    final ids = (await (db.select(db.priceListItems)
+              ..where((t) => t.priceListId.equals(summary.list.id) & t.productId.isNotNull()))
+            .get())
+        .map((i) => i.productId!)
+        .toSet()
+        .toList();
+    if (!context.mounted) return;
+    if (ids.isEmpty) {
+      await showMessage(context, 'لا توجد أصناف مربوطة بهذه القائمة بعد');
+      return;
+    }
+    final changed = await showBulkCategory(context, ids);
+    if (changed != null && context.mounted) showToast(context, 'صُنّف $changed صنف من ${ids.length}');
+  }
+
   /// Opens the PDF this version was read from, kept beside the database.
   Future<void> _openSource(BuildContext context, File pdf) async {
     if (!await pdf.exists()) {
@@ -723,7 +744,11 @@ class _VersionCard extends ConsumerWidget {
             if (pdf != null)
               PopupMenuItem(value: () => _openSource(context, pdf), child: const Text('فتح ملف المصدر')),
             PopupMenuItem(value: () => _setVat(context), child: const Text('تسجيل الضريبة بعد التحقق')),
-            PopupMenuItem(value: () => _setCategory(context, ref), child: const Text('تغيير تصنيف القائمة')),
+            PopupMenuItem(
+                value: () => _setCategory(context, ref), child: const Text('تغيير تصنيف القائمة (فاخر، متوسط...)')),
+            if (ref.watch(currentUserProvider)?.can(Perm.catalog) ?? false)
+              PopupMenuItem(
+                  value: () => _categorizeItems(context, ref), child: const Text('تصنيف أصناف هذه القائمة في الأصناف')),
             PopupMenuItem(value: () => _assignStock(context, ref), child: const Text('المخزون غير المحدد من هذه القائمة')),
             if (owner && l.status == PriceListStatus.active)
               PopupMenuItem(
@@ -1184,7 +1209,7 @@ class _ImportDialogState extends ConsumerState<_ImportDialog> {
                   OutlinedButton.icon(
                     onPressed: () => _pickDate(true),
                     icon: const Icon(Icons.event),
-                    label: Text('سارية من ${_date(_from)}'),
+                    label: Text('تاريخ القائمة: من ${_date(_from)} — اضغط للتغيير (يقبل تاريخاً قديماً)'),
                   ),
                   OutlinedButton.icon(
                     onPressed: () => _pickDate(false),
@@ -1401,12 +1426,13 @@ class _EntryDialogState extends ConsumerState<_EntryDialog> {
                           context: context,
                           initialDate: _from,
                           firstDate: DateTime(2000),
+                          helpText: 'تاريخ سريان القائمة (يمكن أن يكون قديماً)',
                           lastDate: DateTime(2100),
                         );
                         if (d != null) setState(() => _from = d);
                       },
                       icon: const Icon(Icons.event),
-                      label: Text('ساري من ${_date(_from)}'),
+                      label: Text('تاريخ القائمة: من ${_date(_from)} — اضغط للتغيير'),
                     ),
                   ],
                 ),

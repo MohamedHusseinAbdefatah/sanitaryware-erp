@@ -186,7 +186,10 @@ class PurchaseService {
 
   final AppDatabase db;
 
-  Future<PurchaseInvoice> post(PurchaseInput input, {required User user}) {
+  Future<PurchaseInvoice> post(PurchaseInput input, {required User user}) => _post(input, user: user);
+
+  /// [number] keeps an existing number (a corrected invoice keeps the one it replaces).
+  Future<PurchaseInvoice> _post(PurchaseInput input, {required User user, String? number}) {
     return db.transaction(() async {
       if (!user.can(Perm.purchase)) throw ValidationException('فواتير الشراء لصلاحية المشتريات');
       await refuseSoftClosed(db, input.date ?? DateTime.now(), user.id);
@@ -242,7 +245,7 @@ class PurchaseService {
         throw ValidationException('تاريخ الاستحقاق قبل تاريخ الفاتورة');
       }
       final invoiceId = await db.into(db.purchaseInvoices).insert(PurchaseInvoicesCompanion.insert(
-            number: await numbering.next('purchase'),
+            number: number ?? await numbering.next('purchase'),
             supplierInvoiceNo: Value(supplierNo),
             date: date,
             supplierId: input.supplierId,
@@ -535,7 +538,11 @@ class PurchaseService {
       // The old one's advance amount is freed first so the new one can take it.
       await advances.releaseInvoice(invoiceId);
       await advances.syncInvoice(invoiceId);
-      final fresh = await post(
+      // One invoice: the corrected one keeps the number, the replaced copy is
+      // renamed, cancelled and kept off the lists (it stays in the audit log).
+      await (db.update(db.purchaseInvoices)..where((t) => t.id.equals(invoiceId)))
+          .write(PurchaseInvoicesCompanion(number: Value(replacedNumber(old.number, old.id))));
+      final fresh = await _post(
         PurchaseInput(
           supplierId: replacement.supplierId,
           lines: replacement.lines,
@@ -549,7 +556,7 @@ class PurchaseService {
           dueDate: replacement.dueDate ?? old.dueDate,
           notes: [
             if ((replacement.notes ?? '').trim().isNotEmpty) replacement.notes!.trim(),
-            'تصحيح للفاتورة ${old.number}: ${reason.trim()}',
+            'صُححت ${formatDate(DateTime.now())}: ${reason.trim()}',
           ].join('\n'),
           locationId: replacement.locationId,
           allowDuplicateSupplierNo: true,
@@ -558,19 +565,20 @@ class PurchaseService {
           vatAmount: replacement.vatAmount,
         ),
         user: user,
+        number: old.number,
       );
       // The money already paid stays paid, now on the corrected invoice.
       for (final p in payments) {
         await (db.update(db.payments)..where((t) => t.id.equals(p.id))).write(
             PaymentsCompanion(invoiceRefId: Value(fresh.id), updatedAt: Value(DateTime.now())));
       }
-      await cancel(invoiceId, reason: 'استُبدلت بالفاتورة المصححة ${fresh.number}: ${reason.trim()}', user: user);
+      await cancel(invoiceId, reason: 'استُبدلت بالنسخة المصححة: ${reason.trim()}', user: user);
       await AuditService(db).log(
         action: AuditAction.correct,
         entity: 'purchase_invoice',
         entityId: fresh.id,
         userId: user.id,
-        details: '${old.number} ← ${fresh.number}',
+        details: 'تصحيح ${old.number}',
         oldValue: 'الإجمالي ${formatMoney(old.total)} · الخصم ${formatMoney(old.discount)} · ${formatDate(old.date)}',
         newValue: 'الإجمالي ${formatMoney(fresh.total)} · الخصم ${formatMoney(fresh.discount)} · ${formatDate(fresh.date)}',
         reason: reason.trim(),
@@ -578,6 +586,15 @@ class PurchaseService {
       return (db.select(db.purchaseInvoices)..where((t) => t.id.equals(fresh.id))).getSingle();
     });
   }
+
+  /// Marks a copy replaced by a correction; such copies stay off the lists.
+  static const replacedMark = '(قبل التصحيح #';
+
+  /// The number a replaced copy is kept under after a correction.
+  static String replacedNumber(String number, int id) => '$number $replacedMark$id)';
+
+  /// SQL: [alias] is not a copy replaced by a correction.
+  static String notReplaced(String alias) => "$alias.number NOT LIKE '%$replacedMark%'";
 
   /// Newest first; updates when invoices or payments change.
   Stream<List<PurchaseInvoiceRow>> watchList({DateTime? from, DateTime? to}) async* {
@@ -590,7 +607,7 @@ class PurchaseService {
                          AND ${BalanceService.countedPayment('p')}), 0) + pi.advance_used AS paid
       FROM purchase_invoices pi
       JOIN suppliers su ON su.id = pi.supplier_id
-      WHERE (? IS NULL OR pi.date >= ?) AND (? IS NULL OR pi.date < ?)
+      WHERE (? IS NULL OR pi.date >= ?) AND (? IS NULL OR pi.date < ?) AND ${notReplaced('pi')}
       ORDER BY pi.id DESC
       ''',
       variables: [Variable.withBool(pending), ...dateRangeVariables(from, to)],

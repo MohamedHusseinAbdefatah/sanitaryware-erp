@@ -9,6 +9,7 @@ import '../quantity.dart';
 import '../reports/report_table.dart';
 import '../services/purchase_order_service.dart';
 import '../services/purchase_service.dart';
+import '../services/sales_order_service.dart';
 import '../services/sales_service.dart';
 import 'pdf_fonts.dart';
 import 'pdf_widgets.dart';
@@ -275,6 +276,72 @@ Future<Uint8List> purchaseOrderPdf(
       if (o.notes != null) ...[pw.SizedBox(height: 8), pw.Text('ملاحظات: ${o.notes}')],
       pw.SizedBox(height: 30),
       _signatures([('المورد', null), ('عن المحل', null)]),
+    ],
+  );
+}
+
+/// A quotation (or a sales order) for the customer: list price, discount,
+/// net price and totals as priced when it was saved.
+Future<Uint8List> quotationPdf(
+  SoDetail d,
+  PrintCompany company,
+  PdfFonts fonts, {
+  String? customerPhone,
+}) {
+  final o = d.order;
+  final isQuote = o.status == 'quotation' || o.status == 'draft';
+  String pct(int bp) => bp == 0 ? '—' : '${bp % 100 == 0 ? bp ~/ 100 : (bp / 100).toStringAsFixed(2)}%';
+  String money(SoLineRow l, int v) => l.line.unitPrice == 0 && isQuote ? '—' : formatMoney(v);
+  final lineDiscounts = d.lines.fold<int>(
+      0, (s, l) => s + lineAmount(l.line.qty, l.line.listPrice) - l.orderedValue);
+  return _document(
+    fonts: fonts,
+    company: company,
+    title: isQuote ? 'عرض سعر' : 'أمر بيع',
+    number: o.number,
+    date: o.orderDate,
+    cancelled: o.status == 'cancelled',
+    body: [
+      _partyBlock(
+        'العميل',
+        d.customerName,
+        phone: customerPhone,
+        extras: [if (o.validUntil != null) _labelValue('صالح حتى', formatDate(o.validUntil!))],
+      ),
+      pw.SizedBox(height: 10),
+      rtlTable(
+        columns: const [
+          PdfColumn('م', flex: 0.6, numeric: true),
+          PdfColumn('الكود', flex: 1.4, numeric: true),
+          PdfColumn('الصنف', flex: 3.4),
+          PdfColumn('الكمية', flex: 1, numeric: true),
+          PdfColumn('سعر القائمة', flex: 1.3, numeric: true),
+          PdfColumn('الخصم', flex: 1, numeric: true),
+          PdfColumn('السعر', flex: 1.3, numeric: true),
+          PdfColumn('الإجمالي', flex: 1.4, numeric: true),
+        ],
+        rows: [
+          for (var i = 0; i < d.lines.length; i++)
+            [
+              '${i + 1}',
+              d.lines[i].productCode,
+              d.lines[i].productName,
+              formatQty(d.lines[i].line.qty),
+              money(d.lines[i], d.lines[i].line.listPrice),
+              pct(d.lines[i].line.policyDiscountBp + d.lines[i].line.customerDiscountBp + d.lines[i].line.extraDiscountBp),
+              money(d.lines[i], d.lines[i].line.unitPrice),
+              money(d.lines[i], d.lines[i].orderedValue),
+            ],
+        ],
+      ),
+      pw.SizedBox(height: 10),
+      _totals([
+        if (lineDiscounts > 0) ('إجمالي الخصم', lineDiscounts, false),
+        (isQuote ? 'إجمالي العرض' : 'إجمالي الأمر', d.orderedValue, true),
+      ]),
+      if (o.notes != null) ...[pw.SizedBox(height: 8), pw.Text('ملاحظات: ${o.notes}')],
+      pw.SizedBox(height: 30),
+      _signatures([('العميل', null), ('عن المحل', null)]),
     ],
   );
 }
