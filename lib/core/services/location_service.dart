@@ -89,6 +89,53 @@ class LocationService {
     return out;
   }
 
+  /// Every product with stock in [locationId] and how much (thousandths),
+  /// by name.
+  Future<List<(Product, int)>> stockIn(int locationId) async {
+    final rows = await db.customSelect(
+      '''
+      SELECT p.*, SUM(m.qty) AS q FROM stock_movements m
+      JOIN products p ON p.id = m.product_id
+      WHERE m.location_id = ?
+      GROUP BY p.id HAVING SUM(m.qty) > 0
+      ORDER BY p.name_ar
+      ''',
+      variables: [Variable.withInt(locationId)],
+      readsFrom: {db.stockMovements, db.products},
+    ).get();
+    return [for (final r in rows) (db.products.map(r.data), r.read<int>('q'))];
+  }
+
+  /// Moves several products at once from one place to another: all of
+  /// them or none. [qtyByProduct] is thousandths per product; zeros are
+  /// skipped. Returns how many products moved.
+  Future<int> transferMany({
+    required int fromLocationId,
+    required int toLocationId,
+    required Map<int, int> qtyByProduct,
+    int? userId,
+  }) {
+    return db.transaction(() async {
+      final moves = qtyByProduct.entries.where((e) => e.value != 0).toList();
+      if (moves.isEmpty) throw ValidationException('اختر صنفاً واحداً على الأقل واكتب كميته');
+      for (final e in moves) {
+        try {
+          await transfer(
+            productId: e.key,
+            qty: e.value,
+            fromLocationId: fromLocationId,
+            toLocationId: toLocationId,
+            userId: userId,
+          );
+        } on ValidationException catch (err) {
+          final p = await (db.select(db.products)..where((t) => t.id.equals(e.key))).getSingleOrNull();
+          throw ValidationException('${p?.nameAr ?? 'صنف'}: ${err.message}');
+        }
+      }
+      return moves.length;
+    });
+  }
+
   /// Moves [qty] (thousandths) of a product between two places. The cost and
   /// the received date travel with the stock.
   Future<void> transfer({

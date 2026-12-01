@@ -24,6 +24,7 @@ import '../../core/widgets/amounts.dart';
 import '../../core/widgets/feedback.dart';
 import '../../core/widgets/number_fields.dart';
 import '../../core/widgets/pickers.dart';
+import '../../core/widgets/doc_date_button.dart';
 import '../parties/party_form_dialog.dart';
 import '../sales/product_browser.dart';
 import 'purchase_pickers.dart';
@@ -194,6 +195,9 @@ class _PurchaseEntryScreenState extends ConsumerState<PurchaseEntryScreen> {
   bool _discountPercent = false;
   bool _extraOnSupplier = true;
   DateTime? _dueDate;
+
+  /// The invoice's date; null = now (a correction starts on the invoice's own).
+  DateTime? _date;
   DateTime _chequeDue = DateTime.now();
 
   int get _subtotal => _lines.fold(0, (s, l) => s + (l.total ?? 0));
@@ -383,6 +387,7 @@ class _PurchaseEntryScreenState extends ConsumerState<PurchaseEntryScreen> {
       _vat.text = inv.vatAmount == 0 ? '' : _plain(inv.vatAmount);
       _notes.text = inv.notes ?? '';
       _dueDate = inv.dueDate;
+      _date = inv.date;
       _fromAdvance.text = inv.advanceUsed == 0 ? '' : _plain(inv.advanceUsed);
     });
     _loadAdvances();
@@ -552,6 +557,7 @@ class _PurchaseEntryScreenState extends ConsumerState<PurchaseEntryScreen> {
               allowDuplicateSupplierNo: allowDuplicate,
               advanceAmount: _advanceValue,
               discountBp: _discountBp,
+              date: _date,
             ),
             user: user,
           );
@@ -581,7 +587,7 @@ class _PurchaseEntryScreenState extends ConsumerState<PurchaseEntryScreen> {
               supplierId: old.supplierId,
               supplierInvoiceNo: _supplierInvoiceNo.text,
               lines: [for (final l in _lines) _lineInput(l)],
-              date: old.date,
+              date: _date ?? old.date,
               discount: _discountValue,
               discountBp: _discountBp,
               extraCosts: _extraValue,
@@ -719,7 +725,7 @@ class _PurchaseEntryScreenState extends ConsumerState<PurchaseEntryScreen> {
                     ),
                   Text(_correcting == null ? Strings.newPurchase : 'تصحيح الفاتورة ${_correcting!.number}',
                       style: theme.textTheme.headlineSmall),
-                  Text('${Strings.date}: ${formatDateTime(_correcting?.date ?? DateTime.now())}'),
+                  DocDateButton(value: _date, onChanged: (d) => setState(() => _date = d)),
                   Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [

@@ -2,6 +2,23 @@
 
 Versions follow `version:` in `pubspec.yaml` and `lib/core/version.dart`.
 
+## 2.8.0
+
+The client's notes after 2.7.0. No database change.
+
+- Invoice date: a date button at the top of the sale invoice (owner) and
+  the purchase invoice picks an earlier day for an invoice entered late.
+  Today is the default and a future day is not offered. Stock movements,
+  payments and the books take that date, and closed periods are refused as
+  before. A purchase correction starts on the invoice's own date and can
+  change it.
+- Inventory: "كل الأماكن" filter shows only what one place (warehouse,
+  showroom...) holds, with an "في <place>" column for the quantity there.
+- "تحويل أصناف" (Inventory, and in the places window): pick "من" and
+  "إلى", every product held in the first place is listed with its
+  quantity; tick them (or "تحديد كل الظاهر"), change any quantity, and they
+  move together in one step, all or none.
+
 ## 2.7.0
 
 The client's notes after 2.6.2. No database change.

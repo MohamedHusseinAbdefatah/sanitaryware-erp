@@ -15,6 +15,7 @@ import '../../core/theme.dart';
 import '../../core/widgets/data_list.dart';
 import '../../core/widgets/list_kit.dart';
 import '../products/locations_dialog.dart';
+import 'bulk_transfer_dialog.dart';
 import 'stock_count_dialog.dart';
 import 'stock_entry_dialog.dart';
 import '../products/product_image.dart';
@@ -38,6 +39,9 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
   String _search = '';
   int? _categoryId;
   int? _brandId;
+
+  /// Only products held in this place, with how much is there.
+  int? _placeId;
   _Show _show = _Show.inStock;
 
   @override
@@ -49,6 +53,9 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
     final brands = ref.watch(brandsProvider).valueOrNull ?? const <Brand>[];
     final all = ref.watch(_inventoryProvider((search: _search, categoryId: _categoryId, brandId: _brandId)));
     final byPrice = ref.watch(_stockByPriceProvider).valueOrNull ?? const <int, StockPriceSummary>{};
+    final places = ref.watch(_placesProvider).valueOrNull ?? const <Location>[];
+    final placeName = places.where((l) => l.id == _placeId).map((l) => l.name).firstOrNull;
+    int inPlace(InventoryRow r) => r.places.where((p) => p.$1 == placeName).fold(0, (s, p) => s + p.$2);
 
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       PageHeader(title: Strings.inventory, icon: Icons.warehouse_outlined, subtitle: 'الأرصدة الحالية وحد الطلب وحركة كل صنف', actions: [
@@ -64,6 +71,12 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
             onPressed: () => showStockEntries(context),
             icon: const Icon(Icons.move_to_inbox_outlined),
             label: const Text('إدخال مخزون يدوي'),
+          ),
+        if (canStock)
+          FilledButton.tonalIcon(
+            onPressed: () => showBulkTransfer(context, fromLocationId: _placeId),
+            icon: const Icon(Icons.swap_horiz),
+            label: const Text('تحويل أصناف'),
           ),
         OutlinedButton.icon(
           onPressed: () => showDialog<void>(context: context, builder: (_) => const ReservationsDialog()),
@@ -88,7 +101,7 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
                   _Show.unknown => (byPrice[r.product.id]?.unknown ?? 0) > 0,
                   _Show.out => r.stock == 0,
                 };
-            final rows = list.where((r) => pass(r, _show)).toList();
+            final rows = list.where((r) => pass(r, _show) && (placeName == null || inPlace(r) != 0)).toList();
             final held = list.where((r) => r.stock != 0);
             final value = held.fold(0, (s, r) => s + r.value);
             final oldValue = held.where((r) => (byPrice[r.product.id]?.old ?? 0) > 0).length;
@@ -134,6 +147,13 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
                     options: [for (final b in brands) (b.id, b.name)],
                     onChanged: (v) => setState(() => _brandId = v),
                   ),
+                  FilterMenu(
+                    icon: Icons.place_outlined,
+                    allLabel: 'كل الأماكن',
+                    value: _placeId,
+                    options: [for (final l in places) (l.id, l.name)],
+                    onChanged: (v) => setState(() => _placeId = v),
+                  ),
                 ]),
               ),
               Expanded(
@@ -158,6 +178,10 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
                               fontWeight: FontWeight.w700,
                               color: (r.product.modelNo ?? '').trim().isEmpty ? AppColors.muted : AppColors.brand),
                         )),
+                    if (placeName != null)
+                      DataListColumn('في $placeName', sortValue: inPlace, flex: 2, numeric: true, (r) => Text(
+                          '${formatQty(inPlace(r))} ${r.item.unitName ?? ''}',
+                          style: const TextStyle(fontWeight: FontWeight.w800, color: AppColors.brand))),
                     DataListColumn('الأماكن', flex: 4, (r) => Wrap(spacing: 4, runSpacing: 4, children: [
                           for (final (place, qty) in r.places)
                             Container(
@@ -263,3 +287,6 @@ final _inventoryProvider = StreamProvider.autoDispose.family<List<InventoryRow>,
         includeSoldOut: true,
       ),
 );
+
+final _placesProvider =
+    StreamProvider.autoDispose<List<Location>>((ref) => ref.watch(locationServiceProvider).watchAll());

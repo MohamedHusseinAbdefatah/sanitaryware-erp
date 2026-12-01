@@ -276,6 +276,14 @@ final _content = <_B>[
     'Reasons are optional, except to reopen a closed period, for a bounced cheque, rejected goods and stock adjustments.',
     'Purchase lines can be received into different places, and a line split between the showroom and the warehouse.',
   ]),
+  const _H('Invoice date and stock places (2.8)', level: 2),
+  const _L([
+    'The owner can give a sale or a purchase an earlier date (never a future one); its stock movements, payments and '
+        'books follow that date, and closed periods are refused as before.',
+    'Inventory: the place filter lists what one place holds, with a column for the quantity there.',
+    '"تحويل أصناف" moves many products from one place to another in one step, all or none; every product held in '
+        'the first place is listed with its quantity, ready to tick.',
+  ]),
   const _H('Quotations, sharing and quick entry (2.7)', level: 2),
   const _L([
     'A corrected purchase invoice stays one invoice under the same number; the replaced copy is kept for the audit '

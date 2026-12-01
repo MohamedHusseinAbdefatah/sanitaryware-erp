@@ -5,7 +5,6 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/auth/auth_service.dart';
 import '../../core/auth/session.dart';
-import '../../core/dates.dart';
 import '../../core/db/database.dart';
 import '../../core/l10n/strings.dart';
 import '../../core/money.dart';
@@ -24,6 +23,7 @@ import '../../core/widgets/amounts.dart';
 import '../../core/widgets/feedback.dart';
 import '../../core/widgets/number_fields.dart';
 import '../../core/widgets/pickers.dart';
+import '../../core/widgets/doc_date_button.dart';
 import '../parties/party_form_dialog.dart';
 import '../parties/parties_screen.dart';
 import 'product_browser.dart';
@@ -126,6 +126,9 @@ class _SaleEntryScreenState extends ConsumerState<SaleEntryScreen> {
   final _notes = TextEditingController();
   final _productSearchFocus = FocusNode();
   Customer? _customer;
+
+  /// The invoice's date; null = now. The owner may pick an earlier day.
+  DateTime? _date;
   int? _customerBalance;
   String _method = PaymentMethod.cash;
   bool _paidEdited = false;
@@ -377,6 +380,7 @@ class _SaleEntryScreenState extends ConsumerState<SaleEntryScreen> {
       deliveryAddress: _deliveryAddress,
       carrier: _carrier,
       deliveryFee: _deliveryFee,
+      date: _date,
     );
     final user = ref.read(currentUserProvider);
     // Blueprint 3.4: everything is shown before approval.
@@ -522,7 +526,11 @@ class _SaleEntryScreenState extends ConsumerState<SaleEntryScreen> {
                 children: [
                   Text(Strings.newInvoice, style: theme.textTheme.headlineSmall),
                   Text('${Strings.invoiceNo}: ${Strings.automatic}'),
-                  Text('${Strings.date}: ${formatDateTime(DateTime.now())}'),
+                  DocDateButton(
+                    value: _date,
+                    enabled: ref.watch(currentUserProvider)?.isAdmin ?? false,
+                    onChanged: (d) => setState(() => _date = d),
+                  ),
                   Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [

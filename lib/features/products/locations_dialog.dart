@@ -10,6 +10,7 @@ import '../../core/services/location_service.dart';
 import '../../core/services/product_service.dart';
 import '../../core/widgets/feedback.dart';
 import '../../core/widgets/pickers.dart';
+import '../inventory/bulk_transfer_dialog.dart';
 
 /// Admin tool: the places stock is kept in, and moving stock between them.
 class LocationsDialog extends ConsumerStatefulWidget {
@@ -109,6 +110,15 @@ class _LocationsDialogState extends ConsumerState<LocationsDialog> {
               const Divider(height: 28),
               Text('تحويل مخزون', style: Theme.of(context).textTheme.titleSmall),
               const SizedBox(height: 8),
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: FilledButton.tonalIcon(
+                  onPressed: () => showBulkTransfer(context),
+                  icon: const Icon(Icons.playlist_add_check),
+                  label: const Text('تحويل أصناف كثيرة مرة واحدة'),
+                ),
+              ),
+              const SizedBox(height: 10),
               ProductSearchField(
                 autofocus: false,
                 onSelected: _pick,
