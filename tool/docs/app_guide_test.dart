@@ -276,6 +276,16 @@ final _content = <_B>[
     'Reasons are optional, except to reopen a closed period, for a bounced cheque, rejected goods and stock adjustments.',
     'Purchase lines can be received into different places, and a line split between the showroom and the warehouse.',
   ]),
+  const _H('Special orders, late receipts, rounding (2.9)', level: 2),
+  const _L([
+    'Special orders: a product the shop does not stock is made from the quotation with its supplier, cost and profit; '
+        'once confirmed it is listed to buy, and delivering sends it from the supplier straight to the customer.',
+    'A purchase invoice can be booked before the goods arrive; they wait in a not-sellable "not received" place and are '
+        'received in parts into the chosen place. Lists show received, partly received or not received.',
+    'Sales collected elsewhere get a pickup note (no prices), printed or sent on WhatsApp, and are marked collected.',
+    'Rounding takes a sale total down to the step in Settings; a small remainder closes as a settlement discount '
+        '(discount allowed or received), never as cash. Printed invoices show prices before and after discount.',
+  ]),
   const _H('Invoice date and stock places (2.8)', level: 2),
   const _L([
     'The owner can give a sale or a purchase an earlier date (never a future one); its stock movements, payments and '

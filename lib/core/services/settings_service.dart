@@ -15,6 +15,11 @@ abstract final class SettingKey {
   // '1' counts a received cheque in the balance at once; otherwise only
   // when it clears.
   static const countPendingCheques = 'count_pending_cheques';
+  // Piastres: the step a sale total is rounded down to (default 5 EGP).
+  static const roundingStep = 'rounding_step';
+  // Piastres: the largest settlement discount a cashier may give alone
+  // (default 50 EGP); above it the owner.
+  static const settlementLimit = 'settlement_limit';
 }
 
 class CompanyInfo {
@@ -64,3 +69,12 @@ class SettingsService {
     });
   }
 }
+
+/// The rounding step and the cashier's settlement limit, in piastres.
+extension SettlementSettings on SettingsService {
+  Future<int> roundingStep() async => int.tryParse(await get(SettingKey.roundingStep) ?? '') ?? 500;
+  Future<int> settlementLimit() async => int.tryParse(await get(SettingKey.settlementLimit) ?? '') ?? 5000;
+}
+
+/// [total] rounded down to a multiple of [step]; what comes off it.
+int roundingOff(int total, int step) => step <= 0 || total <= 0 ? 0 : total % step;

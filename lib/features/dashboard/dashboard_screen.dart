@@ -12,12 +12,19 @@ import '../../core/providers.dart';
 import '../../core/quantity.dart';
 import '../../core/reports/report_service.dart';
 import '../../core/services/purchase_service.dart';
+import '../../core/services/sales_order_service.dart' show SpecialToBuy;
 import '../../core/theme.dart';
 import '../../core/widgets/states.dart';
 import '../projects/project_plan.dart';
 
 final _supplierDuesProvider = StreamProvider.autoDispose<List<SupplierDue>>(
     (ref) => ref.watch(purchaseServiceProvider).watchDue());
+
+final _notReceivedProvider = StreamProvider.autoDispose<List<PurchaseInvoiceRow>>(
+    (ref) => ref.watch(purchaseServiceProvider).watchNotReceived());
+
+final _specialToBuyProvider = StreamProvider.autoDispose<List<SpecialToBuy>>(
+    (ref) => ref.watch(salesOrderServiceProvider).watchSpecialToBuy());
 
 /// Today and this month at a glance, with what needs attention. Money that
 /// shows margins or what the shop owes is for the admin only. Tapping a card
@@ -51,6 +58,9 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     final user = ref.watch(currentUserProvider);
     final isAdmin = user?.seesCost ?? false;
     final dues = isAdmin ? ref.watch(_supplierDuesProvider).valueOrNull ?? const <SupplierDue>[] : const <SupplierDue>[];
+    final toBuy = ref.watch(_specialToBuyProvider).valueOrNull ?? const <SpecialToBuy>[];
+    final notReceived =
+        isAdmin ? ref.watch(_notReceivedProvider).valueOrNull ?? const <PurchaseInvoiceRow>[] : const <PurchaseInvoiceRow>[];
     final overdue = dues.where((x) => x.overdue).toList();
     return FutureBuilder<DashboardSummary>(
       future: _summary,
@@ -251,10 +261,48 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                   ),
                 );
               }),
+              if (notReceived.isNotEmpty) ...[
+                const SizedBox(height: 16),
+                _Panel(
+                  title: 'بضاعة مشتراة لم تُستلم (${notReceived.length})',
+                  child: Column(
+                    children: [
+                      for (final x in notReceived.take(8))
+                        _Line(
+                          '${x.supplierName} · ${x.invoice.number} · ${formatDate(x.invoice.date)}'
+                          '${x.receipt == 'partial' ? ' · استلام جزئي' : ''}',
+                          'متبقٍّ ${formatQty(x.pendingQty)}',
+                          color: AppColors.warn,
+                          onTap: () => context.go('/purchases/${x.invoice.id}'),
+                        ),
+                    ],
+                  ),
+                ),
+              ],
+              if (toBuy.isNotEmpty) ...[
+
+                const SizedBox(height: 16),
+                _Panel(
+                  title: 'أصناف تحت الطلب تحتاج شراء (${toBuy.length})',
+                  child: Column(
+                    children: [
+                      for (final x in toBuy.take(10))
+                        _Line(
+                          '${x.productName} · ${x.customerName} · أمر ${x.orderNumber}'
+                          '${x.supplierName == null ? ' · حدد المورد' : ' · من ${x.supplierName}'}',
+                          formatQty(x.remaining),
+                          color: x.supplierName == null ? AppColors.bad : AppColors.warn,
+                          onTap: () => context.go('/sales/orders'),
+                        ),
+                    ],
+                  ),
+                ),
+              ],
               if (isAdmin) ...[
                 const SizedBox(height: 16),
                 _Panel(
                   title: 'مستحق للموردين خلال أسبوع',
+
                   child: dues.isEmpty
                       ? const _Empty('لا توجد فواتير موردين مستحقة خلال أسبوع')
                       : Column(

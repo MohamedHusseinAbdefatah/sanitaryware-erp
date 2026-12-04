@@ -71,7 +71,7 @@ class AppDatabase extends _$AppDatabase {
   @override
   int get schemaVersion => latestSchemaVersion;
 
-  static const latestSchemaVersion = 20;
+  static const latestSchemaVersion = 21;
 
   /// The categories every shop starts with. The first three are the old
   /// price levels; discounts start at 0 until the owner sets them.
@@ -484,6 +484,11 @@ class AppDatabase extends _$AppDatabase {
   /// hand-entered stock, remembered sign-ins and project tasks. Only new
   /// columns and tables; the one data step copies what each purchase invoice
   /// took from an advance into an allocation row, so no amount changes.
+  Future<void> _upgradeToV21(Migrator m) async {
+    await _addColumns(m, products, [products.specialOrder]);
+    await _addColumns(m, salesOrderLines, [salesOrderLines.directSupplierId, salesOrderLines.directUnitCost]);
+  }
+
   Future<void> _upgradeToV20(Migrator m) async {
     await _addColumns(m, products, [products.modelNo]);
     await _addColumns(m, priceListItems, [priceListItems.modelNo]);
@@ -656,6 +661,7 @@ class AppDatabase extends _$AppDatabase {
           if (from < 18) await _upgradeToV18(m);
           if (from < 19) await _upgradeToV19(m);
           if (from < 20) await _upgradeToV20(m);
+          if (from < 21) await _upgradeToV21(m);
         },
         beforeOpen: (details) async {
           // Make SQLite enforce references between tables.

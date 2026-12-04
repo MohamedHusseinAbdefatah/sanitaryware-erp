@@ -188,6 +188,7 @@ class ReportService {
     final received = await db.customSelect(
       'SELECT COALESCE(SUM(p.amount), 0) AS total FROM payments p '
       "WHERE p.direction = '${PaymentDirection.inbound}' AND p.party_type = '${PartyType.customer}' "
+      "AND p.method <> '${PaymentMethod.settlement}' "
       'AND ${BalanceService.countedPayment('p')} AND p.date >= ? AND p.date < ?',
       variables: [
         Variable.withBool(pending),

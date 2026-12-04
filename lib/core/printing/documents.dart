@@ -84,11 +84,18 @@ class ReceiptData {
 String _methodLabel(String method) => switch (method) {
       PaymentMethod.bank => 'تحويل بنكي',
       PaymentMethod.cheque => 'شيك',
+      PaymentMethod.settlement => 'خصم تسوية',
       _ => 'نقدي',
     };
 
 /// A4 sales invoice: shop header, customer, items, totals, balance and
 /// signature lines. A cancelled invoice prints with a "ملغاة" watermark.
+/// [part] of [whole] as a percent: "10%", "12.5%".
+String _pctOf(int part, int whole) {
+  final bp = (part * 10000 / whole).round();
+  return '${bp % 100 == 0 ? bp ~/ 100 : (bp / 100).toStringAsFixed(bp % 10 == 0 ? 1 : 2)}%';
+}
+
 /// A product's name with its model number after it, for the printed lines.
 String _withModel(String name, String? model) =>
     (model ?? '').trim().isEmpty ? name : '$name — موديل ${model!.trim()}';
@@ -97,17 +104,24 @@ Future<Uint8List> salesInvoicePdf(SalesInvoiceDetail d, PrintCompany company, Pd
   final inv = d.invoice;
   final rows = [
     for (var i = 0; i < d.lines.length; i++)
-      [
-        '${i + 1}',
-        d.lines[i].productCode,
-        _withModel(d.lines[i].productName, d.lines[i].modelNo),
-        formatQty(d.lines[i].item.qty),
-        d.lines[i].unitName ?? '',
-        formatMoney(d.lines[i].item.unitPrice),
-        d.lines[i].item.discount == 0 ? '' : formatMoney(d.lines[i].item.discount),
-        formatMoney(d.lines[i].item.lineTotal),
-      ],
+      () {
+        final it = d.lines[i].item;
+        final gross = lineAmount(it.qty, it.unitPrice);
+        return [
+          '${i + 1}',
+          d.lines[i].productCode,
+          _withModel(d.lines[i].productName, d.lines[i].modelNo),
+          formatQty(it.qty),
+          d.lines[i].unitName ?? '',
+          formatMoney(it.unitPrice),
+          it.discount == 0 || gross == 0 ? '' : _pctOf(it.discount, gross),
+          formatMoney(it.qty == 0 ? it.unitPrice : (it.lineTotal * qtyScale / it.qty).round()),
+          formatMoney(it.lineTotal),
+        ];
+      }(),
   ];
+  final before = d.lines.fold<int>(0, (s, l) => s + lineAmount(l.item.qty, l.item.unitPrice));
+  final lineDiscounts = d.lines.fold<int>(0, (s, l) => s + l.item.discount);
   return _document(
     fonts: fonts,
     company: company,
@@ -129,21 +143,25 @@ Future<Uint8List> salesInvoicePdf(SalesInvoiceDetail d, PrintCompany company, Pd
       pw.SizedBox(height: 10),
       rtlTable(
         columns: const [
-          PdfColumn('م', flex: 0.8, numeric: true),
-          PdfColumn('الكود', flex: 1.4, numeric: true),
-          PdfColumn('الصنف', flex: 3.6),
-          PdfColumn('الكمية', flex: 1.2, numeric: true),
-          PdfColumn('الوحدة', flex: 1.2, numeric: true),
-          PdfColumn('السعر', flex: 1.3, numeric: true),
-          PdfColumn('الخصم', flex: 1.1, numeric: true),
+          PdfColumn('م', flex: 0.6, numeric: true),
+          PdfColumn('الكود', flex: 1.3, numeric: true),
+          PdfColumn('الصنف', flex: 3.2),
+          PdfColumn('الكمية', flex: 1, numeric: true),
+          PdfColumn('الوحدة', flex: 1, numeric: true),
+          PdfColumn('السعر قبل الخصم', flex: 1.4, numeric: true),
+          PdfColumn('الخصم', flex: 0.9, numeric: true),
+          PdfColumn('السعر بعد الخصم', flex: 1.4, numeric: true),
           PdfColumn('الإجمالي', flex: 1.5, numeric: true),
         ],
         rows: rows,
       ),
       pw.SizedBox(height: 10),
       _totals([
-        ('المجموع', inv.subtotal, false),
+        if (lineDiscounts != 0 || inv.discount != 0) ('الإجمالي قبل الخصم', before, false),
+        if (lineDiscounts != 0) ('خصم الأصناف', lineDiscounts, false),
         if (inv.discount != 0) ('خصم الفاتورة', inv.discount, false),
+        if (lineDiscounts != 0 || inv.discount != 0) ('إجمالي الخصم', lineDiscounts + inv.discount, true),
+        if (lineDiscounts == 0 && inv.discount == 0) ('المجموع', inv.subtotal, false),
         if (inv.deliveryFee != 0) ('رسوم التوصيل', inv.deliveryFee, false),
         ('الإجمالي', inv.total, true),
         ('المدفوع', d.paid, false),
@@ -653,4 +671,84 @@ pw.EdgeInsets _margins(PdfPageFormat? printer) {
 abstract final class PdfBidi {
   static final _arabic = RegExp('[\u0600-\u06FF]');
   static bool isLtr(String text) => text.isNotEmpty && !_arabic.hasMatch(text);
+}
+
+/// One line of a «إذن استلام»: what, how many, and where it is collected.
+class PickupLine {
+  const PickupLine(this.code, this.name, this.qty, this.unit, this.place);
+  final String code;
+  final String name;
+  final int qty;
+  final String unit;
+  final String place;
+}
+
+/// «إذن استلام بضاعة»: the paper the customer takes to where the goods are
+/// (a supplier, another warehouse, the showroom). No prices; the invoice
+/// number, whether it is paid, and a place for both signatures.
+Future<Uint8List> pickupNotePdf(
+  SalesInvoiceDetail d,
+  List<PickupLine> lines,
+  PrintCompany company,
+  PdfFonts fonts,
+) {
+  final inv = d.invoice;
+  final paidUp = d.paid >= inv.total;
+  final places = lines.map((l) => l.place).toSet();
+  return _document(
+    fonts: fonts,
+    company: company,
+    title: 'إذن استلام بضاعة',
+    number: inv.number,
+    date: DateTime.now(),
+    cancelled: inv.status == DocStatus.cancelled,
+    body: [
+      _partyBlock(
+        'يُسلَّم إلى العميل',
+        d.customer?.name ?? 'عميل نقدي',
+        phone: d.customer?.phone,
+        extras: [
+          _labelValue('فاتورة البيع', inv.number),
+          _labelValue('تاريخ الفاتورة', formatDate(inv.date)),
+          if (inv.deliveryAddress != null) _labelValue('مكان الاستلام', inv.deliveryAddress!, ltr: false),
+          if (inv.carrier != null) _labelValue('المسؤول', inv.carrier!, ltr: false),
+        ],
+      ),
+      pw.SizedBox(height: 10),
+      rtlTable(
+        columns: [
+          const PdfColumn('م', flex: 0.6, numeric: true),
+          const PdfColumn('الكود', flex: 1.5, numeric: true),
+          PdfColumn('الصنف', flex: places.length > 1 ? 4 : 5.5),
+          const PdfColumn('الكمية', flex: 1.1, numeric: true),
+          const PdfColumn('الوحدة', flex: 1, numeric: true),
+          if (places.length > 1) const PdfColumn('يُستلم من', flex: 2),
+        ],
+        rows: [
+          for (var i = 0; i < lines.length; i++)
+            [
+              '${i + 1}',
+              lines[i].code,
+              lines[i].name,
+              formatQty(lines[i].qty),
+              lines[i].unit,
+              if (places.length > 1) lines[i].place,
+            ],
+        ],
+      ),
+      pw.SizedBox(height: 12),
+      pw.Text(
+        paidUp
+            ? 'قيمة هذه البضاعة مسددة بالكامل بالفاتورة ${inv.number}. يرجى تسليمها للعميل المذكور أعلاه.'
+            : 'يرجى تسليم البضاعة الموضحة للعميل المذكور أعلاه حسب الفاتورة ${inv.number}.',
+        style: pw.TextStyle(fontWeight: pw.FontWeight.bold),
+      ),
+      if (places.length == 1 && inv.deliveryAddress == null) ...[
+        pw.SizedBox(height: 6),
+        _labelValue('يُستلم من', places.first, ltr: false),
+      ],
+      pw.SizedBox(height: 30),
+      _signatures([('المستلم (العميل)', null), ('المسلِّم', null), ('عن المحل', d.createdByName)]),
+    ],
+  );
 }

@@ -259,6 +259,39 @@ class ProductService {
     });
   }
 
+  /// A product the shop does not stock, made on the spot for a customer's
+  /// order (صنف تحت الطلب): a name, a unit and what it is. It gets a
+  /// Product ID like any product, stays out of the stock lists, and is
+  /// marked so it is never mistaken for stocked goods.
+  Future<Product> createSpecial({
+    required String name,
+    String? manufacturerCode,
+    int? brandId,
+    int? unitId,
+    String? notes,
+    int? userId,
+  }) {
+    return db.transaction(() async {
+      final p = await create(
+        ProductInput(
+          nameAr: name,
+          manufacturerCode: manufacturerCode ?? '',
+          brandId: brandId,
+          unitId: unitId ?? (await (db.select(db.units)..limit(1)).getSingleOrNull())?.id,
+          notes: [
+            'صنف تحت الطلب',
+            if ((notes ?? '').trim().isNotEmpty) notes!.trim(),
+          ].join(' — '),
+        ),
+        userId: userId,
+      );
+      await (db.update(db.products)..where((t) => t.id.equals(p.id)))
+          .write(const ProductsCompanion(specialOrder: Value(true)));
+      return (db.select(db.products)..where((t) => t.id.equals(p.id))).getSingle();
+    });
+  }
+
+
   /// Updates a product. The Product ID itself can never change.
   Future<void> update(int id, ProductInput input, {int? userId}) {
     return db.transaction(() async {

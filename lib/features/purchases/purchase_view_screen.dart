@@ -13,6 +13,7 @@ import '../../core/printing/whatsapp_share.dart';
 import '../../core/providers.dart';
 import '../../core/quantity.dart';
 import '../../core/services/doc_types.dart';
+import '../../core/services/location_service.dart';
 import '../../core/services/purchase_service.dart';
 import '../../core/services/supplier_advance_service.dart';
 import '../../core/theme.dart';
@@ -20,6 +21,7 @@ import '../../core/widgets/document_view.dart';
 import '../../core/widgets/feedback.dart';
 import '../payments/payment_dialog.dart';
 import '../payments/payments_screen.dart';
+import '../payments/settle_dialog.dart';
 
 /// "20%" or "20% + 2%".
 String _pct(int base, int extra) {
@@ -41,8 +43,11 @@ class PurchaseViewScreen extends ConsumerStatefulWidget {
 class _PurchaseViewScreenState extends ConsumerState<PurchaseViewScreen> {
   late Future<(PurchaseInvoiceDetail, List<Payment>, List<AllocationRow>, AdvanceBalance)> _detail = _load();
 
+  List<PendingReceipt> _receipts = const [];
+
   Future<(PurchaseInvoiceDetail, List<Payment>, List<AllocationRow>, AdvanceBalance)> _load() async {
     final d = await ref.read(purchaseServiceProvider).detail(widget.invoiceId);
+    _receipts = await ref.read(purchaseServiceProvider).receipts(widget.invoiceId);
     final advances = ref.read(supplierAdvanceServiceProvider);
     return (
       d,
@@ -52,7 +57,76 @@ class _PurchaseViewScreenState extends ConsumerState<PurchaseViewScreen> {
     );
   }
 
+  /// Goods that arrived: how many of each, into which place.
+  Future<void> _receive(PurchaseInvoiceDetail d) async {
+    final pending = _receipts.where((r) => r.pending > 0).toList();
+    final places = (await ref.read(locationServiceProvider).all(activeOnly: true))
+        .where((l) => l.kind != LocationKind.inTransit)
+        .toList();
+    if (!mounted || places.isEmpty) return;
+    var to = places.first.id;
+    final qty = {for (final r in pending) r.productId: TextEditingController(text: formatQty(r.pending))};
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setLocal) => AlertDialog(
+          title: Text('استلام بضاعة الفاتورة ${d.invoice.number}'),
+          content: SizedBox(
+            width: 560,
+            child: SingleChildScrollView(
+              child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                DropdownButtonFormField<int>(
+                  initialValue: to,
+                  decoration: const InputDecoration(labelText: 'يُستلم في'),
+                  items: [for (final l in places) DropdownMenuItem(value: l.id, child: Text(l.name))],
+                  onChanged: (v) => setLocal(() => to = v ?? to),
+                ),
+                const SizedBox(height: 10),
+                for (final r in pending)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 4),
+                    child: Row(children: [
+                      Expanded(child: Text('${r.productName}\nالمتبقي ${formatQty(r.pending)} من ${formatQty(r.invoiced)}')),
+                      SizedBox(
+                        width: 110,
+                        child: TextField(
+                          controller: qty[r.productId],
+                          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                          decoration: const InputDecoration(labelText: 'المستلم الآن', isDense: true),
+                        ),
+                      ),
+                    ]),
+                  ),
+                const SizedBox(height: 6),
+                const Text('اكتب 0 لما لم يصل بعد؛ يبقى في «لم يُستلم» حتى يصل.', style: TextStyle(fontSize: 12)),
+              ]),
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(context, false), child: const Text(Strings.cancel)),
+            FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('تسجيل الاستلام')),
+          ],
+        ),
+      ),
+    );
+    final values = {for (final e in qty.entries) e.key: parseQty(e.value.text, allowDecimal: true) ?? 0};
+    for (final c in qty.values) {
+      c.dispose();
+    }
+    if (ok != true || !mounted) return;
+    final saved = await runGuarded(context, () async {
+      await ref.read(purchaseServiceProvider).receiveGoods(d.invoice.id,
+          qtyByProduct: values, toLocationId: to, user: ref.read(currentUserProvider)!);
+      return true;
+    });
+    if (saved == true && mounted) {
+      showToast(context, 'سُجِّل الاستلام');
+      _reload();
+    }
+  }
+
   /// Pays part of the invoice from the supplier's advance balance.
+
   Future<void> _fromAdvance(PurchaseInvoiceDetail d, AdvanceBalance b) async {
     final left = d.invoice.total - d.paid;
     final most = left < b.remaining ? left : b.remaining;
@@ -141,7 +215,17 @@ class _PurchaseViewScreenState extends ConsumerState<PurchaseViewScreen> {
           kind: Strings.purchaseInvoice,
           number: inv.number,
           cancelled: cancelled,
-          steps: [overdue ? 'متأخرة' : 'مستلمة', 'مدفوعة جزئياً', 'مدفوعة'],
+          steps: [
+            overdue
+                ? 'متأخرة'
+                : _receipts.every((r) => r.pending == 0)
+                    ? 'مستلمة'
+                    : _receipts.every((r) => r.received == 0)
+                        ? 'لم تُستلم البضاعة'
+                        : 'استلام جزئي',
+            'مدفوعة جزئياً',
+            'مدفوعة'
+          ],
           step: remaining <= 0 ? 2 : (d.paid > 0 ? 1 : 0),
           partyLabel: Strings.supplier,
           partyName: d.supplier.name,
@@ -151,6 +235,14 @@ class _PurchaseViewScreenState extends ConsumerState<PurchaseViewScreen> {
             (Strings.date, formatDateTime(inv.date)),
             if (inv.supplierInvoiceNo != null) (Strings.supplierInvoiceNo, inv.supplierInvoiceNo!),
             if (inv.dueDate != null) ('يستحق الباقي', formatDate(inv.dueDate!)),
+            if (_receipts.any((r) => r.pending > 0))
+              (
+                'لم يُستلم بعد',
+                _receipts
+                    .where((r) => r.pending > 0)
+                    .map((r) => '${r.productName}: ${formatQty(r.pending)} من ${formatQty(r.invoiced)}')
+                    .join(' · ')
+              ),
             if (activeAllocations.isNotEmpty)
               (
                 'من الدفعات المقدمة',
@@ -215,11 +307,28 @@ class _PurchaseViewScreenState extends ConsumerState<PurchaseViewScreen> {
           notes: inv.notes,
           payments: [for (final p in payments) PaymentLine.of(p, paymentMethodLabel(p.method))],
           actions: [
+            if (!cancelled && _receipts.any((r) => r.pending > 0))
+              FilledButton.icon(
+                style: FilledButton.styleFrom(backgroundColor: AppColors.warn),
+                onPressed: () => _receive(d),
+                icon: const Icon(Icons.move_to_inbox_outlined),
+                label: const Text('استلام البضاعة'),
+              ),
             if (!cancelled && remaining > 0)
               FilledButton.icon(
                 onPressed: () => _pay(d),
                 icon: const Icon(Icons.payments_outlined),
                 label: const Text(Strings.payToSupplier),
+              ),
+            if (!cancelled && remaining > 0 && owner)
+              OutlinedButton.icon(
+                onPressed: () async {
+                  final ok = await showSettleDialog(context, ref,
+                      refType: RefType.purchaseInvoice, invoiceId: inv.id, remaining: remaining);
+                  if (ok && mounted) _reload();
+                },
+                icon: const Icon(Icons.price_check),
+                label: const Text('خصم تسوية من المورد'),
               ),
             if (!cancelled && remaining > 0 && advanceBalance.remaining > 0)
               FilledButton.tonalIcon(

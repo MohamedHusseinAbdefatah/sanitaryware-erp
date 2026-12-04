@@ -18,6 +18,7 @@ import '../../core/widgets/document_view.dart';
 import '../payments/payment_dialog.dart';
 import '../payments/payments_screen.dart';
 import '../../core/widgets/feedback.dart';
+import '../payments/settle_dialog.dart';
 
 /// A posted invoice, read-only. Posted invoices are never edited: the admin
 /// cancels and the invoice is entered again.
@@ -109,8 +110,9 @@ class _SaleViewScreenState extends ConsumerState<SaleViewScreen> {
             DocColumn('#'),
             DocColumn(Strings.productName, flex: 6),
             DocColumn(Strings.qty, flex: 2, numeric: true),
-            DocColumn(Strings.price, flex: 2, numeric: true),
+            DocColumn('قبل الخصم', flex: 2, numeric: true),
             DocColumn(Strings.discount, flex: 2, numeric: true),
+            DocColumn('بعد الخصم', flex: 2, numeric: true),
             DocColumn(Strings.lineTotal, flex: 2, numeric: true),
           ],
           rows: [
@@ -132,6 +134,7 @@ class _SaleViewScreenState extends ConsumerState<SaleViewScreen> {
                 Text('${formatQty(d.lines[i].item.qty)} ${d.lines[i].unitName ?? ''}'),
                 Text(formatMoney(d.lines[i].item.unitPrice)),
                 Text(d.lines[i].item.discount == 0 ? '' : formatMoney(d.lines[i].item.discount)),
+                Text(formatMoney(d.lines[i].item.qty == 0 ? d.lines[i].item.unitPrice : (d.lines[i].item.lineTotal * qtyScale / d.lines[i].item.qty).round())),
                 Text(formatMoney(d.lines[i].item.lineTotal), style: const TextStyle(fontWeight: FontWeight.w700)),
               ],
           ],
@@ -152,6 +155,45 @@ class _SaleViewScreenState extends ConsumerState<SaleViewScreen> {
                     onPressed: () => _receive(d),
                     icon: const Icon(Icons.payments_outlined),
                     label: const Text(Strings.receivePayment),
+                  ),
+                if (!cancelled && d.customer != null && inv.total > d.paid)
+                  OutlinedButton.icon(
+                    onPressed: () async {
+                      final ok = await showSettleDialog(context, ref,
+                          refType: RefType.salesInvoice, invoiceId: inv.id, remaining: inv.total - d.paid);
+                      if (ok && mounted) setState(() => _detail = _load());
+                    },
+                    icon: const Icon(Icons.price_check),
+                    label: const Text('خصم تسوية للمتبقي'),
+                  ),
+                if (!cancelled)
+                  OutlinedButton.icon(
+                    onPressed: () => printPickupNote(context, ref, inv.id),
+                    icon: const Icon(Icons.assignment_turned_in_outlined),
+                    label: const Text('إذن استلام'),
+                  ),
+                if (!cancelled)
+                  OutlinedButton.icon(
+                    onPressed: () => sharePickupNote(context, ref, inv.id),
+                    icon: const Icon(Icons.send_outlined, color: Color(0xFF25D366)),
+                    label: const Text('إذن استلام واتساب'),
+                  ),
+                if (!cancelled && inv.deliveryMethod != null && inv.deliveryMethod != DeliveryMethod.pickup &&
+                    inv.deliveryStatus != DeliveryStatus.delivered)
+                  FilledButton.tonalIcon(
+                    onPressed: () async {
+                      final proof = await askReason(context,
+                          title: "من استلم البضاعة؟ (الاسم أو رقم الإيصال)", required: true);
+                      if (proof == null || !context.mounted) return;
+                      final ok = await runGuarded(context, () async {
+                        await ref.read(salesServiceProvider).setDeliveryStatus(inv.id, DeliveryStatus.delivered,
+                            proof: proof, user: ref.read(currentUserProvider)!);
+                        return true;
+                      });
+                      if (ok == true && mounted) setState(() => _detail = _load());
+                    },
+                    icon: const Icon(Icons.task_alt),
+                    label: const Text('تم الاستلام / التسليم'),
                   ),
                 if (!cancelled)
                   OutlinedButton.icon(

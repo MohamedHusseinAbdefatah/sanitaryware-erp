@@ -449,7 +449,11 @@ class LedgerService {
             return null; // bounced, cancelled, or pending not counted yet
           }
         } else {
-          money = p.method == PaymentMethod.bank ? 'bank' : 'cash';
+          money = p.method == PaymentMethod.settlement
+              ? (inbound ? 'sales_settlement' : 'purchase_settlement')
+              : p.method == PaymentMethod.bank
+                  ? 'bank'
+                  : 'cash';
         }
         final isCustomer = p.partyType == PartyType.customer;
         final party = p.partyId <= 0 ? null : p.partyId;

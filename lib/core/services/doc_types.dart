@@ -10,6 +10,11 @@ abstract final class PaymentMethod {
   static const cash = 'cash';
   static const bank = 'bank';
   static const cheque = 'cheque';
+
+  /// Not money: a small remainder the shop forgives (or a supplier forgives
+  /// us) so the invoice closes. Counts as paid on the invoice and posts to
+  /// discount allowed / received, never to the cash box.
+  static const settlement = 'settlement';
 }
 
 abstract final class PaymentDirection {

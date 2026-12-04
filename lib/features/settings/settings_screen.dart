@@ -5,7 +5,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:printing/printing.dart';
 
+import '../../core/auth/auth_service.dart';
 import '../../core/auth/session.dart';
+import '../../core/money.dart';
 import '../../core/backup/backup_service.dart';
 import '../../core/backup/restart.dart';
 import '../../core/l10n/strings.dart';
@@ -36,6 +38,8 @@ class _SettingsScreenState extends ConsumerState<GeneralSettingsTab> {
   bool _busy = false;
   bool _allowNegativeStock = false;
   bool _countPendingCheques = false;
+  int _roundingStep = 500;
+  int _settlementLimit = 5000;
 
   @override
   void initState() {
@@ -61,6 +65,8 @@ class _SettingsScreenState extends ConsumerState<GeneralSettingsTab> {
       await settings.getBool(SettingKey.countPendingCheques),
     );
     final logo = await settings.get(SettingKey.companyLogo);
+    final step = await settings.roundingStep();
+    final limit = await settings.settlementLimit();
     if (!mounted) return;
     setState(() {
       _logoPath = logoFile(logo, ref.read(databaseFileProvider).parent);
@@ -71,6 +77,8 @@ class _SettingsScreenState extends ConsumerState<GeneralSettingsTab> {
       _backups = backups;
       _allowNegativeStock = rules.$1;
       _countPendingCheques = rules.$2;
+      _roundingStep = step;
+      _settlementLimit = limit;
     });
   }
 
@@ -237,6 +245,48 @@ class _SettingsScreenState extends ConsumerState<GeneralSettingsTab> {
                             setState(() => _countPendingCheques = v);
                           }),
                 ),
+                const SizedBox(height: 8),
+                Wrap(spacing: 16, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
+                  SizedBox(
+                    width: 220,
+                    child: DropdownButtonFormField<int>(
+                      key: ValueKey('round-$_roundingStep'),
+                      isExpanded: true,
+                      initialValue: _roundingStep,
+                      decoration: const InputDecoration(labelText: 'خطوة زر «تقريب» في الفاتورة', isDense: true),
+                      items: const [
+                        DropdownMenuItem(value: 100, child: Text('لأقرب 1 جنيه')),
+                        DropdownMenuItem(value: 500, child: Text('لأقرب 5 جنيه')),
+                        DropdownMenuItem(value: 1000, child: Text('لأقرب 10 جنيه')),
+                        DropdownMenuItem(value: 5000, child: Text('لأقرب 50 جنيه')),
+                      ],
+                      onChanged: _busy || !(ref.watch(currentUserProvider)?.isAdmin ?? false)
+                          ? null
+                          : (v) => _run(() async {
+                                await ref.read(settingsServiceProvider).set(SettingKey.roundingStep, '$v');
+                                setState(() => _roundingStep = v!);
+                              }),
+                    ),
+                  ),
+                  SizedBox(
+                    width: 260,
+                    child: TextFormField(
+                      key: ValueKey('limit-$_settlementLimit'),
+                      initialValue: formatMoney(_settlementLimit).replaceAll(',', ''),
+                      enabled: ref.watch(currentUserProvider)?.isAdmin ?? false,
+                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                      decoration: const InputDecoration(
+                          labelText: 'أقصى خصم تسوية للكاشير (ج.م)', helperText: 'فوقه يلزم المدير', isDense: true),
+                      onFieldSubmitted: (t) => _run(() async {
+                        final v = parseMoney(t);
+                        if (v == null || v < 0) return;
+                        await ref.read(settingsServiceProvider).set(SettingKey.settlementLimit, '$v');
+                        setState(() => _settlementLimit = v);
+                        _toast('حُفظ الحد');
+                      }),
+                    ),
+                  ),
+                ]),
               ],
             ),
           ),

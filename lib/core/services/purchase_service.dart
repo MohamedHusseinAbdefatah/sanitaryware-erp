@@ -152,12 +152,33 @@ class DuplicateSupplierInvoiceException extends ValidationException {
 const purchaseCostsCategoryName = 'نقل وتحميل مشتريات';
 
 class PurchaseInvoiceRow {
-  const PurchaseInvoiceRow(this.invoice, this.supplierName, this.paid);
+  const PurchaseInvoiceRow(this.invoice, this.supplierName, this.paid, {this.pendingQty = 0, this.invoicedQty = 0});
   final PurchaseInvoice invoice;
   final String supplierName;
 
   /// Everything paid against it so far (counted payments).
   final int paid;
+
+  /// Thousandths not received yet (still "في الطريق"), and all it invoiced.
+  final int pendingQty;
+  final int invoicedQty;
+
+  /// 'received', 'partial' or 'pending'.
+  String get receipt => pendingQty <= 0
+      ? 'received'
+      : pendingQty >= invoicedQty
+          ? 'pending'
+          : 'partial';
+}
+
+/// What is still to come on one line of a purchase invoice.
+class PendingReceipt {
+  const PendingReceipt(this.productId, this.productName, this.invoiced, this.pending);
+  final int productId;
+  final String productName;
+  final int invoiced;
+  final int pending;
+  int get received => invoiced - pending;
 }
 
 class PurchaseInvoiceLine {
@@ -604,23 +625,157 @@ class PurchaseService {
       SELECT pi.*, su.name AS supplier_name,
              COALESCE((SELECT SUM(p.amount) FROM payments p
                        WHERE p.invoice_ref_type = '${RefType.purchaseInvoice}' AND p.invoice_ref_id = pi.id
-                         AND ${BalanceService.countedPayment('p')}), 0) + pi.advance_used AS paid
+                         AND ${BalanceService.countedPayment('p')}), 0) + pi.advance_used AS paid,
+             $_pendingSql AS pending_qty,
+             COALESCE((SELECT SUM(it.qty) FROM purchase_invoice_items it WHERE it.invoice_id = pi.id), 0) AS invoiced_qty
       FROM purchase_invoices pi
       JOIN suppliers su ON su.id = pi.supplier_id
       WHERE (? IS NULL OR pi.date >= ?) AND (? IS NULL OR pi.date < ?) AND ${notReplaced('pi')}
       ORDER BY pi.id DESC
       ''',
       variables: [Variable.withBool(pending), ...dateRangeVariables(from, to)],
-      readsFrom: {db.purchaseInvoices, db.suppliers, db.payments, db.cheques},
+      readsFrom: {db.purchaseInvoices, db.suppliers, db.payments, db.cheques, db.costLayers, db.purchaseInvoiceItems},
     ).watch().map((rows) => [
           for (final r in rows)
             PurchaseInvoiceRow(
               db.purchaseInvoices.map(r.data),
               r.read<String>('supplier_name'),
               r.read<int>('paid'),
+              pendingQty: r.read<int>('pending_qty'),
+              invoicedQty: r.read<int>('invoiced_qty'),
             ),
         ]);
   }
+
+  /// SQL: what of invoice `pi` is still in the "not received" place.
+  static const _pendingSql = '''COALESCE((SELECT SUM(cl.qty_remaining) FROM cost_layers cl
+               JOIN locations lo ON lo.id = cl.location_id
+               WHERE lo.kind = 'in_transit' AND cl.source_type = 'purchase' AND cl.source_id = pi.id), 0)''';
+
+  /// Per line of an invoice: invoiced, received and still to come.
+  Future<List<PendingReceipt>> receipts(int invoiceId) async {
+    final rows = await db.customSelect(
+      '''
+      SELECT it.product_id, p.name_ar, SUM(it.qty) AS invoiced,
+             COALESCE((SELECT SUM(cl.qty_remaining) FROM cost_layers cl
+                       JOIN locations lo ON lo.id = cl.location_id
+                       WHERE lo.kind = 'in_transit' AND cl.source_type = 'purchase'
+                         AND cl.source_id = it.invoice_id AND cl.product_id = it.product_id), 0) AS pending
+      FROM purchase_invoice_items it JOIN products p ON p.id = it.product_id
+      WHERE it.invoice_id = ?
+      GROUP BY it.product_id, p.name_ar
+      ORDER BY MIN(it.id)
+      ''',
+      variables: [Variable.withInt(invoiceId)],
+    ).get();
+    return [
+      for (final r in rows)
+        PendingReceipt(r.read<int>('product_id'), r.read<String>('name_ar'), r.read<int>('invoiced'), r.read<int>('pending')),
+    ];
+  }
+
+  /// Purchases with goods still to come, oldest first: the reminder.
+  Stream<List<PurchaseInvoiceRow>> watchNotReceived() => watchList().map((rows) =>
+      rows.where((r) => r.invoice.status == DocStatus.active && r.pendingQty > 0).toList().reversed.toList());
+
+  /// Goods of a purchase invoice that arrived: they move from "not received"
+  /// into [toLocationId], keeping their cost and their link to the invoice
+  /// (so cancelling the invoice still takes them back from wherever they
+  /// are). [qtyByProduct] is thousandths per product.
+  Future<void> receiveGoods(
+    int invoiceId, {
+    required Map<int, int> qtyByProduct,
+    required int toLocationId,
+    DateTime? date,
+    required User user,
+  }) {
+    return db.transaction(() async {
+      if (!user.can(Perm.purchase) && !user.can(Perm.stock)) {
+        throw ValidationException('استلام البضاعة لصلاحية المشتريات أو المخزن');
+      }
+      final inv = await (db.select(db.purchaseInvoices)..where((t) => t.id.equals(invoiceId))).getSingle();
+      if (inv.status != DocStatus.active) throw ValidationException('الفاتورة ملغاة');
+      final to = await (db.select(db.locations)..where((t) => t.id.equals(toLocationId))).getSingleOrNull();
+      if (to == null || !to.isActive || to.kind == 'in_transit') throw ValidationException('اختر مكان الاستلام');
+      final when = date ?? DateTime.now();
+      var moved = 0;
+      for (final e in qtyByProduct.entries) {
+        var rest = e.value;
+        if (rest == 0) continue;
+        if (rest < 0) throw ValidationException('الكمية لا تكون سالبة');
+        final layers = await db.customSelect(
+          '''
+          SELECT cl.* FROM cost_layers cl JOIN locations lo ON lo.id = cl.location_id
+          WHERE lo.kind = 'in_transit' AND cl.source_type = 'purchase' AND cl.source_id = ?
+            AND cl.product_id = ? AND cl.qty_remaining > 0
+          ORDER BY cl.id
+          ''',
+          variables: [Variable.withInt(invoiceId), Variable.withInt(e.key)],
+          readsFrom: {db.costLayers, db.locations},
+        ).map((r) => db.costLayers.map(r.data)).get();
+        final pending = layers.fold<int>(0, (s, l) => s + l.qtyRemaining);
+        if (rest > pending) {
+          final p = await (db.select(db.products)..where((t) => t.id.equals(e.key))).getSingle();
+          throw ValidationException('"${p.nameAr}": المتبقي للاستلام ${formatQty(pending)} فقط');
+        }
+        for (final l in layers) {
+          if (rest == 0) break;
+          final take = l.qtyRemaining < rest ? l.qtyRemaining : rest;
+          rest -= take;
+          await (db.update(db.costLayers)..where((t) => t.id.equals(l.id)))
+              .write(CostLayersCompanion(qtyRemaining: Value(l.qtyRemaining - take)));
+          await db.into(db.costLayers).insert(CostLayersCompanion.insert(
+                productId: l.productId,
+                locationId: toLocationId,
+                qtyReceived: take,
+                qtyRemaining: take,
+                unitCost: l.unitCost,
+                receivedAt: l.receivedAt,
+                supplierId: Value(l.supplierId),
+                sourceType: const Value('purchase'),
+                sourceId: Value(invoiceId),
+                priceListId: Value(l.priceListId),
+                listPrice: Value(l.listPrice),
+              ));
+          final stock = StockService(db);
+          await stock.record(
+            productId: l.productId,
+            type: StockMovementType.transferOut,
+            qty: -take,
+            unitCost: l.unitCost,
+            refType: RefType.purchaseInvoice,
+            refId: invoiceId,
+            note: 'استلام بضاعة الفاتورة ${inv.number}',
+            createdBy: user.id,
+            date: when,
+            locationId: l.locationId,
+          );
+          await stock.record(
+            productId: l.productId,
+            type: StockMovementType.transferIn,
+            qty: take,
+            unitCost: l.unitCost,
+            refType: RefType.purchaseInvoice,
+            refId: invoiceId,
+            note: 'استلام بضاعة الفاتورة ${inv.number}',
+            createdBy: user.id,
+            date: when,
+            locationId: toLocationId,
+          );
+        }
+        moved++;
+      }
+      if (moved == 0) throw ValidationException('اكتب كمية مستلمة لصنف واحد على الأقل');
+      await AuditService(db).log(
+        action: AuditAction.update,
+        entity: 'purchase_invoice',
+        entityId: invoiceId,
+        userId: user.id,
+        details: 'استلام بضاعة ${inv.number} إلى ${to.name}',
+      );
+    });
+  }
+
 
   Future<PurchaseInvoiceDetail> detail(int invoiceId) async {
     final invoice = await (db.select(db.purchaseInvoices)..where((t) => t.id.equals(invoiceId))).getSingle();

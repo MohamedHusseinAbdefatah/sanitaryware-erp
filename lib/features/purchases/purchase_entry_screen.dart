@@ -507,7 +507,11 @@ class _PurchaseEntryScreenState extends ConsumerState<PurchaseEntryScreen> {
     final cheque = _method == PaymentMethod.cheque
         ? ChequeInput(number: _chequeNo.text, bank: _chequeBank.text, dueDate: _chequeDue)
         : null;
+    _transitForSave = _notReceived && _order == null ? await ref.read(locationServiceProvider).transitId() : null;
     final free = [for (final l in _lines.where((l) => l.poLine == null)) _lineInput(l)];
+    _transitForSave = null;
+    if (!mounted) return;
+
     final invoice = await runGuarded(context, () async {
       if (_order != null) {
         final received = await PurchaseOrderService(ref.read(databaseProvider)).receive(
@@ -654,7 +658,7 @@ class _PurchaseEntryScreenState extends ConsumerState<PurchaseEntryScreen> {
         extraDiscountBp: actual > base ? actual - base : 0,
         listCategoryId: l.presetCategoryId,
         listCategoryName: l.presetCategoryName,
-        locationId: l.locationId,
+        locationId: _transitForSave ?? l.locationId,
       );
     }
     final q = l.quote;
@@ -671,9 +675,14 @@ class _PurchaseEntryScreenState extends ConsumerState<PurchaseEntryScreen> {
       listCategoryName: q != null && q.fromCategory ? q.category!.name : null,
       baseDiscountBp: q == null ? 0 : (actual == null ? base : (actual < base ? (actual < 0 ? 0 : actual) : base)),
       extraDiscountBp: q == null || actual == null || actual <= base ? 0 : actual - base,
-      locationId: l.poLine == null ? l.locationId : null,
+      locationId: l.poLine == null ? _transitForSave ?? l.locationId : null,
     );
   }
+
+  /// "البضاعة لم تُستلم بعد": the goods are invoiced (owed to the supplier)
+  /// but kept in the "not received" place until they arrive.
+  bool _notReceived = false;
+  int? _transitForSave;
 
   Future<bool?> _confirm(String title, String text) => showDialog<bool>(
     context: context,
@@ -753,6 +762,18 @@ class _PurchaseEntryScreenState extends ConsumerState<PurchaseEntryScreen> {
                     value: _locationId,
                     onChanged: (v) => setState(() => _locationId = v),
                   ),
+                  if (_correcting == null)
+                    Tooltip(
+                      message: 'الفاتورة تُسجَّل على المورد الآن، والبضاعة تبقى في «بضاعة لم تُستلم» '
+                          'حتى تضغط «استلام البضاعة» من صفحة الفاتورة',
+                      child: Row(mainAxisSize: MainAxisSize.min, children: [
+                        Checkbox(value: _notReceived, onChanged: (v) => setState(() => _notReceived = v ?? false)),
+                        Text('البضاعة لم تُستلم بعد',
+                            style: TextStyle(
+                                fontWeight: _notReceived ? FontWeight.w800 : null,
+                                color: _notReceived ? AppColors.warn : null)),
+                      ]),
+                    ),
                   SizedBox(
                     width: 190,
                     child: TextField(

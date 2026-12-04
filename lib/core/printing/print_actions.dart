@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:drift/drift.dart' show BooleanExpressionOperators;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
@@ -9,8 +10,8 @@ import 'package:printing/printing.dart';
 
 import '../db/database.dart';
 import '../providers.dart';
-import '../services/doc_types.dart';
 import '../services/payment_service.dart';
+import '../services/sales_service.dart';
 import '../services/settings_service.dart';
 import '../widgets/feedback.dart';
 import 'documents.dart';
@@ -117,5 +118,44 @@ Future<void> printReceipt(BuildContext context, WidgetRef ref, PaymentRow row) a
     ref,
     name: 'إيصال ${data.number}',
     build: (company, fonts) => receiptPdf(data, company, fonts),
+  );
+}
+
+/// Where each line of a sale is collected: the supplier for a line sent
+/// direct, else the place(s) its stock left from.
+Future<List<PickupLine>> pickupLinesFor(AppDatabase db, SalesInvoiceDetail d) async {
+  final places = {for (final l in await db.select(db.locations).get()) l.id: l.name};
+  final moves = await (db.select(db.stockMovements)
+        ..where((m) => m.refType.equals(RefType.salesInvoice) & m.refId.equals(d.invoice.id)))
+      .get();
+  final out = <PickupLine>[];
+  for (final l in d.lines) {
+    final it = l.item;
+    String place;
+    if (it.directSupplierId != null) {
+      final s = await (db.select(db.suppliers)..where((t) => t.id.equals(it.directSupplierId!))).getSingleOrNull();
+      place = 'المورد: ${s?.name ?? ''}';
+    } else {
+      final names = moves.where((m) => m.productId == it.productId).map((m) => places[m.locationId] ?? '').toSet();
+      place = names.isEmpty ? (d.invoice.deliveryAddress ?? '') : names.join(' + ');
+    }
+    out.add(PickupLine(l.productCode, _withModelName(l.productName, l.modelNo), it.qty, l.unitName ?? '', place));
+  }
+  return out;
+}
+
+String _withModelName(String name, String? model) =>
+    (model ?? '').trim().isEmpty ? name : '$name — موديل ${model!.trim()}';
+
+/// Prints the «إذن استلام» of a sale.
+Future<void> printPickupNote(BuildContext context, WidgetRef ref, int invoiceId) async {
+  final d = await ref.read(salesServiceProvider).detail(invoiceId);
+  final lines = await pickupLinesFor(ref.read(databaseProvider), d);
+  if (!context.mounted) return;
+  await printDocument(
+    context,
+    ref,
+    name: 'إذن استلام ${d.invoice.number}',
+    build: (company, fonts) => pickupNotePdf(d, lines, company, fonts),
   );
 }

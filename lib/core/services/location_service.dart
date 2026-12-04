@@ -13,7 +13,12 @@ abstract final class LocationKind {
   static const other = 'other';
   static const all = [warehouse, showroomDisplay, showroomStorage, other];
 
+  /// Goods invoiced by a supplier and not received yet ("في الطريق"). Made
+  /// by the program, never chosen as a place to sell from or count.
+  static const inTransit = 'in_transit';
+
   static String label(String kind) => switch (kind) {
+        inTransit => 'بضاعة لم تُستلم',
         warehouse => 'مخزن',
         showroomDisplay => 'معرض - عرض',
         showroomStorage => 'معرض - تخزين',
@@ -39,7 +44,26 @@ class LocationService {
     return q.watch();
   }
 
+  /// The place for purchased goods not received yet; made the first time.
+  Future<int> transitId() async {
+    final found = await (db.select(db.locations)..where((t) => t.kind.equals(LocationKind.inTransit))).get();
+    if (found.isNotEmpty) {
+      final l = found.first;
+      if (!l.isActive) {
+        await (db.update(db.locations)..where((t) => t.id.equals(l.id)))
+            .write(const LocationsCompanion(isActive: Value(true)));
+      }
+      return l.id;
+    }
+    return db.into(db.locations).insert(LocationsCompanion.insert(
+          name: 'بضاعة لم تُستلم (في الطريق)',
+          kind: const Value(LocationKind.inTransit),
+          isSellable: const Value(false),
+        ));
+  }
+
   Future<int> create({
+
     required String name,
     String kind = LocationKind.warehouse,
     bool isSellable = true,

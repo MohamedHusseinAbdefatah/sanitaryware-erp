@@ -54,6 +54,8 @@ const starterChart = <(String, String, String, String?, bool, String?)>[
   ('4201', 'إيرادات أخرى', 'income', '4', false, 'other_income'),
   ('4202', 'أرباح تسوية المخزون', 'income', '4', false, 'stock_gain'),
   ('4203', 'إيرادات التوصيل', 'income', '4', false, 'delivery_income'),
+  ('4103', 'خصم مسموح به (تسوية وتقريب)', 'income', '4', false, 'sales_settlement'),
+  ('4204', 'خصم مكتسب من الموردين', 'income', '4', false, 'purchase_settlement'),
   ('5', 'التكاليف والمصروفات', 'expense', null, true, null),
   ('51', 'تكلفة المبيعات', 'expense', '5', true, null),
   ('5101', 'تكلفة البضاعة المباعة', 'expense', '51', false, 'cogs'),

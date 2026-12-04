@@ -18,6 +18,7 @@ import '../../core/services/sales_service.dart';
 import '../../core/services/selling_policy_service.dart';
 import '../../core/services/stock_price_service.dart';
 import '../../core/services/stock_service.dart';
+import '../../core/services/settings_service.dart';
 import '../../core/theme.dart';
 import '../../core/widgets/amounts.dart';
 import '../../core/widgets/feedback.dart';
@@ -185,6 +186,26 @@ class _SaleEntryScreenState extends ConsumerState<SaleEntryScreen> {
     super.dispose();
   }
 
+  /// Close what is left unpaid as a settlement discount when saving.
+  bool _settleRest = false;
+
+  /// Rounds the total down to the step in Settings (5 EGP by default): the
+  /// difference goes onto the invoice discount, as an amount.
+  Future<void> _roundTotal() async {
+    final step = await ref.read(settingsServiceProvider).roundingStep();
+    final off = roundingOff(_total, step);
+    if (!mounted) return;
+    if (off == 0) {
+      showToast(context, 'الإجمالي مقرَّب بالفعل');
+      return;
+    }
+    final discount = _discount + off;
+    _discountPercent = false;
+    _invoiceDiscount.text = _plain(discount);
+    _changed();
+    showToast(context, 'خُصم ${formatMoney(off)} للتقريب');
+  }
+
   /// Recomputes after any edit. A cash sale is paid in full by default.
   void _changed() {
     _fillCustomerDiscounts();
@@ -311,7 +332,22 @@ class _SaleEntryScreenState extends ConsumerState<SaleEntryScreen> {
                 items: [for (final m in DeliveryMethod.all) DropdownMenuItem(value: m, child: Text(DeliveryMethod.label(m)))],
                 onChanged: (v) => setLocal(() => method = v ?? method),
               ),
-              if (method != DeliveryMethod.pickup) ...[
+              if (method == DeliveryMethod.elsewhere) ...[
+                const SizedBox(height: 8),
+                TextField(
+                    controller: address,
+                    decoration: const InputDecoration(
+                        labelText: 'مكان الاستلام', hintText: 'اسم المورد أو المخزن والعنوان')),
+                const SizedBox(height: 8),
+                TextField(
+                    controller: carrier,
+                    decoration: const InputDecoration(labelText: 'المسؤول هناك / رقم تليفونه (اختياري)')),
+                const SizedBox(height: 6),
+                const Text(
+                    'العميل يدفع هنا، ومن صفحة الفاتورة اطبع أو أرسل «إذن استلام» بالأصناف والكميات بدون أسعار. '
+                    'وبعد الاستلام اضغط «تم الاستلام».',
+                    style: TextStyle(fontSize: 12, color: AppColors.muted)),
+              ] else if (method != DeliveryMethod.pickup) ...[
                 const SizedBox(height: 8),
                 TextField(controller: address, decoration: const InputDecoration(labelText: 'عنوان التسليم')),
                 const SizedBox(height: 8),
@@ -336,7 +372,7 @@ class _SaleEntryScreenState extends ConsumerState<SaleEntryScreen> {
       _deliveryMethod = method == DeliveryMethod.pickup ? null : method;
       _deliveryAddress = method == DeliveryMethod.pickup ? null : address.text;
       _carrier = method == DeliveryMethod.pickup ? null : carrier.text;
-      _deliveryFee = method == DeliveryMethod.pickup ? 0 : (parseMoney(fee.text) ?? 0);
+      _deliveryFee = method == DeliveryMethod.pickup || method == DeliveryMethod.elsewhere ? 0 : (parseMoney(fee.text) ?? 0);
     });
     _changed();
   }
@@ -425,6 +461,13 @@ class _SaleEntryScreenState extends ConsumerState<SaleEntryScreen> {
     if (!mounted) return;
     setState(() => _saving = false);
     if (invoice != null) {
+      // A small remainder the customer won't pay closes as a settlement
+      // discount, not "متبقي".
+      if (_settleRest && invoice.customerId != null && invoice.total > input.paidAmount && user != null) {
+        final inv = invoice;
+        await runGuarded(context, () => ref.read(paymentServiceProvider).settle(RefType.salesInvoice, inv.id, user: user));
+        if (!mounted) return;
+      }
       showToast(context, '${Strings.invoiceSaved} ${invoice.number}');
       if (andPrint) await printSalesInvoice(context, ref, invoice.id);
       if (mounted) context.go('/sales/${invoice.id}');
@@ -678,6 +721,14 @@ class _SaleEntryScreenState extends ConsumerState<SaleEntryScreen> {
                     ),
                   ),
                   AmountLabel(Strings.total, _total, big: true),
+                  Tooltip(
+                    message: 'ينزل الإجمالي لأقرب مضاعف لخطوة التقريب (من الإعدادات)، والفرق يضاف لخصم الفاتورة',
+                    child: OutlinedButton.icon(
+                      onPressed: _total <= 0 ? null : _roundTotal,
+                      icon: const Icon(Icons.exposure_neg_1, size: 18),
+                      label: const Text('تقريب'),
+                    ),
+                  ),
                   SizedBox(
                     width: 130,
                     child: MoneyField(
@@ -699,6 +750,14 @@ class _SaleEntryScreenState extends ConsumerState<SaleEntryScreen> {
                   ),
                   AmountLabel(Strings.remaining, _total - _paidValue,
                       color: _total - _paidValue > 0 ? AppColors.warn : AppColors.good),
+                  if (_customer != null && _total - _paidValue > 0)
+                    Tooltip(
+                      message: 'المتبقي الصغير (كسور أو 5 أو 10 جنيه) يُسجَّل خصم تسوية ولا يبقى على العميل',
+                      child: Row(mainAxisSize: MainAxisSize.min, children: [
+                        Checkbox(value: _settleRest, onChanged: (v) => setState(() => _settleRest = v ?? false)),
+                        const Text('الباقي خصم تسوية'),
+                      ]),
+                    ),
                   if (_customerBalance != null) ...[
                     AmountLabel(Strings.previousBalance, _customerBalance!),
                     Tooltip(

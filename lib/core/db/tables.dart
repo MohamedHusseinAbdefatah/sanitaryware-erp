@@ -85,6 +85,10 @@ class Products extends Table with Timestamps {
   // Schema 20: the maker's model number, when the list gives one apart from
   // the code (e.g. "Model No."). Searchable; never part of the name.
   TextColumn get modelNo => text().nullable()();
+  // Schema 21: a product the shop does not stock, made for one customer's
+  // order (صنف تحت الطلب). Kept out of the stock lists; bought from the
+  // supplier when ordered and sent to the customer direct.
+  BoolColumn get specialOrder => boolean().withDefault(const Constant(false))();
 }
 
 // Where stock is kept (schema 4). Id 1 is the main warehouse and always exists.
@@ -522,6 +526,10 @@ class SalesOrderLines extends Table {
   TextColumn get vatStatus => text().nullable()();
   IntColumn get vatRateBp => integer().nullable()();
   IntColumn get unitPrice => integer().withDefault(const Constant(0))();
+  // Schema 21: a special order line goes from this supplier straight to the
+  // customer at this estimated cost (piastres per unit) when delivered.
+  IntColumn get directSupplierId => integer().nullable()();
+  IntColumn get directUnitCost => integer().withDefault(const Constant(0))();
 }
 
 class SalesOrderDeliveries extends Table {

@@ -22,6 +22,7 @@ import 'payment_dialog.dart';
 String paymentMethodLabel(String method) => switch (method) {
   PaymentMethod.bank => Strings.methodBank,
   PaymentMethod.cheque => Strings.methodCheque,
+  PaymentMethod.settlement => 'خصم تسوية',
   _ => Strings.methodCash,
 };
 

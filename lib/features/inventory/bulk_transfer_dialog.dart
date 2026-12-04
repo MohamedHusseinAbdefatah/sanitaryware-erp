@@ -5,6 +5,7 @@ import '../../core/auth/session.dart';
 import '../../core/db/database.dart';
 import '../../core/l10n/strings.dart';
 import '../../core/providers.dart';
+import '../../core/services/location_service.dart';
 import '../../core/quantity.dart';
 import '../../core/search_text.dart';
 import '../../core/theme.dart';
@@ -53,7 +54,9 @@ class _BulkTransferDialogState extends ConsumerState<BulkTransferDialog> {
 
   Future<void> _init() async {
     final db = ref.read(databaseProvider);
-    final places = (await ref.read(locationServiceProvider).watchAll().first).where((l) => l.isActive).toList();
+    final places = (await ref.read(locationServiceProvider).watchAll().first)
+        .where((l) => l.isActive && l.kind != LocationKind.inTransit)
+        .toList();
     for (final u in await db.select(db.units).get()) {
       _decimal[u.id] = u.allowDecimal;
     }

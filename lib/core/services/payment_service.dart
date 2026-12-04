@@ -9,6 +9,7 @@ import 'balance_service.dart';
 import 'doc_types.dart';
 import 'errors.dart';
 import 'numbering_service.dart';
+import 'settings_service.dart';
 import 'supplier_advance_service.dart';
 
 class ChequeInput {
@@ -104,7 +105,9 @@ class PaymentService {
         if (cheque == null || cheque.number.trim().isEmpty) {
           throw ValidationException('رقم الشيك مطلوب');
         }
-      } else if (input.method != PaymentMethod.cash && input.method != PaymentMethod.bank) {
+      } else if (input.method == PaymentMethod.settlement && input.invoiceId == null) {
+        throw ValidationException('خصم التسوية يكون على فاتورة');
+      } else if (input.method != PaymentMethod.cash && input.method != PaymentMethod.bank && input.method != PaymentMethod.settlement) {
         throw ArgumentError.value(input.method, 'method');
       }
 
@@ -288,6 +291,48 @@ class PaymentService {
       total = inv.total;
     }
     return total - await BalanceService(db).paidOnInvoice(refType, invoiceId);
+  }
+
+  /// Closes a small remainder on an invoice as a settlement discount (not
+  /// money): the customer paid 995 of 1,000, or the supplier forgave 7. The
+  /// invoice is then fully paid and nothing stays as "متبقي". [amount]
+  /// defaults to the whole remainder. A cashier may settle up to the limit
+  /// in Settings; above it, the owner only. Supplier invoices need the
+  /// right to pay suppliers.
+  Future<Payment> settle(String refType, int invoiceId, {int? amount, String? notes, required User user}) async {
+    final customerSide = refType == RefType.salesInvoice;
+    final int partyId;
+    if (customerSide) {
+      final inv = await (db.select(db.salesInvoices)..where((t) => t.id.equals(invoiceId))).getSingle();
+      if (inv.customerId == null) throw ValidationException('فاتورة البيع النقدي بلا عميل لا تحتاج تسوية');
+      partyId = inv.customerId!;
+    } else {
+      if (!user.can(Perm.payOut)) throw ValidationException('تسوية فواتير الشراء لصلاحية المحاسبة');
+      partyId = (await (db.select(db.purchaseInvoices)..where((t) => t.id.equals(invoiceId))).getSingle()).supplierId;
+    }
+    final remaining = await invoiceRemaining(refType, invoiceId, partyId: partyId);
+    final value = amount ?? remaining;
+    if (remaining <= 0) throw ValidationException('لا يوجد متبقٍّ على الفاتورة');
+    if (value <= 0 || value > remaining) {
+      throw ValidationException('خصم التسوية بين صفر والمتبقي (${formatMoney(remaining)})');
+    }
+    final limit = await SettingsService(db).settlementLimit();
+    if (!user.isAdmin && value > limit) {
+      throw ValidationException('خصم التسوية أكبر من المسموح (${formatMoney(limit)})؛ يلزم المدير');
+    }
+    final input = PaymentInput(
+      partyId: partyId,
+      amount: value,
+      method: PaymentMethod.settlement,
+      invoiceId: invoiceId,
+      notes: notes ?? 'خصم تسوية',
+    );
+    return _post(
+      input,
+      direction: customerSide ? PaymentDirection.inbound : PaymentDirection.outbound,
+      partyType: customerSide ? PartyType.customer : PartyType.supplier,
+      userId: user.id,
+    );
   }
 
   /// Set only by the advance service while it cancels its own payment.
@@ -610,5 +655,6 @@ String paymentMethodName(String m) => switch (m) {
       PaymentMethod.cash => 'نقدي',
       PaymentMethod.bank => 'تحويل',
       PaymentMethod.cheque => 'شيك',
+      PaymentMethod.settlement => 'خصم تسوية',
       _ => m,
     };

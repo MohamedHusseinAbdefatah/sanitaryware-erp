@@ -94,10 +94,13 @@ class _LocationsDialogState extends ConsumerState<LocationsDialog> {
                     if (!l.isSellable) 'غير متاح للبيع',
                     if (!l.isActive) 'موقوف',
                   ].join(' • ')),
-                  trailing: IconButton(
-                    icon: const Icon(Icons.edit_outlined),
-                    onPressed: () => _edit(l),
-                  ),
+                  trailing: l.kind == LocationKind.inTransit
+                      ? null
+                      : IconButton(
+                          icon: const Icon(Icons.edit_outlined),
+                          onPressed: () => _edit(l),
+                        ),
+
                 ),
               Align(
                 alignment: AlignmentDirectional.centerStart,

@@ -2035,6 +2035,21 @@ class $ProductsTable extends Products with TableInfo<$ProductsTable, Product> {
     type: DriftSqlType.string,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _specialOrderMeta = const VerificationMeta(
+    'specialOrder',
+  );
+  @override
+  late final GeneratedColumn<bool> specialOrder = GeneratedColumn<bool>(
+    'special_order',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("special_order" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
   @override
   List<GeneratedColumn> get $columns => [
     createdAt,
@@ -2061,6 +2076,7 @@ class $ProductsTable extends Products with TableInfo<$ProductsTable, Product> {
     isActive,
     notes,
     modelNo,
+    specialOrder,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -2231,6 +2247,15 @@ class $ProductsTable extends Products with TableInfo<$ProductsTable, Product> {
         modelNo.isAcceptableOrUnknown(data['model_no']!, _modelNoMeta),
       );
     }
+    if (data.containsKey('special_order')) {
+      context.handle(
+        _specialOrderMeta,
+        specialOrder.isAcceptableOrUnknown(
+          data['special_order']!,
+          _specialOrderMeta,
+        ),
+      );
+    }
     return context;
   }
 
@@ -2336,6 +2361,10 @@ class $ProductsTable extends Products with TableInfo<$ProductsTable, Product> {
         DriftSqlType.string,
         data['${effectivePrefix}model_no'],
       ),
+      specialOrder: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}special_order'],
+      )!,
     );
   }
 
@@ -2370,6 +2399,7 @@ class Product extends DataClass implements Insertable<Product> {
   final bool isActive;
   final String? notes;
   final String? modelNo;
+  final bool specialOrder;
   const Product({
     required this.createdAt,
     required this.updatedAt,
@@ -2395,6 +2425,7 @@ class Product extends DataClass implements Insertable<Product> {
     required this.isActive,
     this.notes,
     this.modelNo,
+    required this.specialOrder,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -2453,6 +2484,7 @@ class Product extends DataClass implements Insertable<Product> {
     if (!nullToAbsent || modelNo != null) {
       map['model_no'] = Variable<String>(modelNo);
     }
+    map['special_order'] = Variable<bool>(specialOrder);
     return map;
   }
 
@@ -2512,6 +2544,7 @@ class Product extends DataClass implements Insertable<Product> {
       modelNo: modelNo == null && nullToAbsent
           ? const Value.absent()
           : Value(modelNo),
+      specialOrder: Value(specialOrder),
     );
   }
 
@@ -2545,6 +2578,7 @@ class Product extends DataClass implements Insertable<Product> {
       isActive: serializer.fromJson<bool>(json['isActive']),
       notes: serializer.fromJson<String?>(json['notes']),
       modelNo: serializer.fromJson<String?>(json['modelNo']),
+      specialOrder: serializer.fromJson<bool>(json['specialOrder']),
     );
   }
   @override
@@ -2575,6 +2609,7 @@ class Product extends DataClass implements Insertable<Product> {
       'isActive': serializer.toJson<bool>(isActive),
       'notes': serializer.toJson<String?>(notes),
       'modelNo': serializer.toJson<String?>(modelNo),
+      'specialOrder': serializer.toJson<bool>(specialOrder),
     };
   }
 
@@ -2603,6 +2638,7 @@ class Product extends DataClass implements Insertable<Product> {
     bool? isActive,
     Value<String?> notes = const Value.absent(),
     Value<String?> modelNo = const Value.absent(),
+    bool? specialOrder,
   }) => Product(
     createdAt: createdAt ?? this.createdAt,
     updatedAt: updatedAt ?? this.updatedAt,
@@ -2632,6 +2668,7 @@ class Product extends DataClass implements Insertable<Product> {
     isActive: isActive ?? this.isActive,
     notes: notes.present ? notes.value : this.notes,
     modelNo: modelNo.present ? modelNo.value : this.modelNo,
+    specialOrder: specialOrder ?? this.specialOrder,
   );
   Product copyWithCompanion(ProductsCompanion data) {
     return Product(
@@ -2671,6 +2708,9 @@ class Product extends DataClass implements Insertable<Product> {
       isActive: data.isActive.present ? data.isActive.value : this.isActive,
       notes: data.notes.present ? data.notes.value : this.notes,
       modelNo: data.modelNo.present ? data.modelNo.value : this.modelNo,
+      specialOrder: data.specialOrder.present
+          ? data.specialOrder.value
+          : this.specialOrder,
     );
   }
 
@@ -2700,7 +2740,8 @@ class Product extends DataClass implements Insertable<Product> {
           ..write('minStock: $minStock, ')
           ..write('isActive: $isActive, ')
           ..write('notes: $notes, ')
-          ..write('modelNo: $modelNo')
+          ..write('modelNo: $modelNo, ')
+          ..write('specialOrder: $specialOrder')
           ..write(')'))
         .toString();
   }
@@ -2731,6 +2772,7 @@ class Product extends DataClass implements Insertable<Product> {
     isActive,
     notes,
     modelNo,
+    specialOrder,
   ]);
   @override
   bool operator ==(Object other) =>
@@ -2759,7 +2801,8 @@ class Product extends DataClass implements Insertable<Product> {
           other.minStock == this.minStock &&
           other.isActive == this.isActive &&
           other.notes == this.notes &&
-          other.modelNo == this.modelNo);
+          other.modelNo == this.modelNo &&
+          other.specialOrder == this.specialOrder);
 }
 
 class ProductsCompanion extends UpdateCompanion<Product> {
@@ -2787,6 +2830,7 @@ class ProductsCompanion extends UpdateCompanion<Product> {
   final Value<bool> isActive;
   final Value<String?> notes;
   final Value<String?> modelNo;
+  final Value<bool> specialOrder;
   const ProductsCompanion({
     this.createdAt = const Value.absent(),
     this.updatedAt = const Value.absent(),
@@ -2812,6 +2856,7 @@ class ProductsCompanion extends UpdateCompanion<Product> {
     this.isActive = const Value.absent(),
     this.notes = const Value.absent(),
     this.modelNo = const Value.absent(),
+    this.specialOrder = const Value.absent(),
   });
   ProductsCompanion.insert({
     this.createdAt = const Value.absent(),
@@ -2838,6 +2883,7 @@ class ProductsCompanion extends UpdateCompanion<Product> {
     this.isActive = const Value.absent(),
     this.notes = const Value.absent(),
     this.modelNo = const Value.absent(),
+    this.specialOrder = const Value.absent(),
   }) : code = Value(code),
        nameAr = Value(nameAr);
   static Insertable<Product> custom({
@@ -2865,6 +2911,7 @@ class ProductsCompanion extends UpdateCompanion<Product> {
     Expression<bool>? isActive,
     Expression<String>? notes,
     Expression<String>? modelNo,
+    Expression<bool>? specialOrder,
   }) {
     return RawValuesInsertable({
       if (createdAt != null) 'created_at': createdAt,
@@ -2891,6 +2938,7 @@ class ProductsCompanion extends UpdateCompanion<Product> {
       if (isActive != null) 'is_active': isActive,
       if (notes != null) 'notes': notes,
       if (modelNo != null) 'model_no': modelNo,
+      if (specialOrder != null) 'special_order': specialOrder,
     });
   }
 
@@ -2919,6 +2967,7 @@ class ProductsCompanion extends UpdateCompanion<Product> {
     Value<bool>? isActive,
     Value<String?>? notes,
     Value<String?>? modelNo,
+    Value<bool>? specialOrder,
   }) {
     return ProductsCompanion(
       createdAt: createdAt ?? this.createdAt,
@@ -2945,6 +2994,7 @@ class ProductsCompanion extends UpdateCompanion<Product> {
       isActive: isActive ?? this.isActive,
       notes: notes ?? this.notes,
       modelNo: modelNo ?? this.modelNo,
+      specialOrder: specialOrder ?? this.specialOrder,
     );
   }
 
@@ -3023,6 +3073,9 @@ class ProductsCompanion extends UpdateCompanion<Product> {
     if (modelNo.present) {
       map['model_no'] = Variable<String>(modelNo.value);
     }
+    if (specialOrder.present) {
+      map['special_order'] = Variable<bool>(specialOrder.value);
+    }
     return map;
   }
 
@@ -3052,7 +3105,8 @@ class ProductsCompanion extends UpdateCompanion<Product> {
           ..write('minStock: $minStock, ')
           ..write('isActive: $isActive, ')
           ..write('notes: $notes, ')
-          ..write('modelNo: $modelNo')
+          ..write('modelNo: $modelNo, ')
+          ..write('specialOrder: $specialOrder')
           ..write(')'))
         .toString();
   }
@@ -23466,6 +23520,29 @@ class $SalesOrderLinesTable extends SalesOrderLines
     requiredDuringInsert: false,
     defaultValue: const Constant(0),
   );
+  static const VerificationMeta _directSupplierIdMeta = const VerificationMeta(
+    'directSupplierId',
+  );
+  @override
+  late final GeneratedColumn<int> directSupplierId = GeneratedColumn<int>(
+    'direct_supplier_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _directUnitCostMeta = const VerificationMeta(
+    'directUnitCost',
+  );
+  @override
+  late final GeneratedColumn<int> directUnitCost = GeneratedColumn<int>(
+    'direct_unit_cost',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -23483,6 +23560,8 @@ class $SalesOrderLinesTable extends SalesOrderLines
     vatStatus,
     vatRateBp,
     unitPrice,
+    directSupplierId,
+    directUnitCost,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -23610,6 +23689,24 @@ class $SalesOrderLinesTable extends SalesOrderLines
         unitPrice.isAcceptableOrUnknown(data['unit_price']!, _unitPriceMeta),
       );
     }
+    if (data.containsKey('direct_supplier_id')) {
+      context.handle(
+        _directSupplierIdMeta,
+        directSupplierId.isAcceptableOrUnknown(
+          data['direct_supplier_id']!,
+          _directSupplierIdMeta,
+        ),
+      );
+    }
+    if (data.containsKey('direct_unit_cost')) {
+      context.handle(
+        _directUnitCostMeta,
+        directUnitCost.isAcceptableOrUnknown(
+          data['direct_unit_cost']!,
+          _directUnitCostMeta,
+        ),
+      );
+    }
     return context;
   }
 
@@ -23679,6 +23776,14 @@ class $SalesOrderLinesTable extends SalesOrderLines
         DriftSqlType.int,
         data['${effectivePrefix}unit_price'],
       )!,
+      directSupplierId: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}direct_supplier_id'],
+      ),
+      directUnitCost: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}direct_unit_cost'],
+      )!,
     );
   }
 
@@ -23704,6 +23809,8 @@ class SalesOrderLine extends DataClass implements Insertable<SalesOrderLine> {
   final String? vatStatus;
   final int? vatRateBp;
   final int unitPrice;
+  final int? directSupplierId;
+  final int directUnitCost;
   const SalesOrderLine({
     required this.id,
     required this.orderId,
@@ -23720,6 +23827,8 @@ class SalesOrderLine extends DataClass implements Insertable<SalesOrderLine> {
     this.vatStatus,
     this.vatRateBp,
     required this.unitPrice,
+    this.directSupplierId,
+    required this.directUnitCost,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -23749,6 +23858,10 @@ class SalesOrderLine extends DataClass implements Insertable<SalesOrderLine> {
       map['vat_rate_bp'] = Variable<int>(vatRateBp);
     }
     map['unit_price'] = Variable<int>(unitPrice);
+    if (!nullToAbsent || directSupplierId != null) {
+      map['direct_supplier_id'] = Variable<int>(directSupplierId);
+    }
+    map['direct_unit_cost'] = Variable<int>(directUnitCost);
     return map;
   }
 
@@ -23779,6 +23892,10 @@ class SalesOrderLine extends DataClass implements Insertable<SalesOrderLine> {
           ? const Value.absent()
           : Value(vatRateBp),
       unitPrice: Value(unitPrice),
+      directSupplierId: directSupplierId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(directSupplierId),
+      directUnitCost: Value(directUnitCost),
     );
   }
 
@@ -23803,6 +23920,8 @@ class SalesOrderLine extends DataClass implements Insertable<SalesOrderLine> {
       vatStatus: serializer.fromJson<String?>(json['vatStatus']),
       vatRateBp: serializer.fromJson<int?>(json['vatRateBp']),
       unitPrice: serializer.fromJson<int>(json['unitPrice']),
+      directSupplierId: serializer.fromJson<int?>(json['directSupplierId']),
+      directUnitCost: serializer.fromJson<int>(json['directUnitCost']),
     );
   }
   @override
@@ -23824,6 +23943,8 @@ class SalesOrderLine extends DataClass implements Insertable<SalesOrderLine> {
       'vatStatus': serializer.toJson<String?>(vatStatus),
       'vatRateBp': serializer.toJson<int?>(vatRateBp),
       'unitPrice': serializer.toJson<int>(unitPrice),
+      'directSupplierId': serializer.toJson<int?>(directSupplierId),
+      'directUnitCost': serializer.toJson<int>(directUnitCost),
     };
   }
 
@@ -23843,6 +23964,8 @@ class SalesOrderLine extends DataClass implements Insertable<SalesOrderLine> {
     Value<String?> vatStatus = const Value.absent(),
     Value<int?> vatRateBp = const Value.absent(),
     int? unitPrice,
+    Value<int?> directSupplierId = const Value.absent(),
+    int? directUnitCost,
   }) => SalesOrderLine(
     id: id ?? this.id,
     orderId: orderId ?? this.orderId,
@@ -23861,6 +23984,10 @@ class SalesOrderLine extends DataClass implements Insertable<SalesOrderLine> {
     vatStatus: vatStatus.present ? vatStatus.value : this.vatStatus,
     vatRateBp: vatRateBp.present ? vatRateBp.value : this.vatRateBp,
     unitPrice: unitPrice ?? this.unitPrice,
+    directSupplierId: directSupplierId.present
+        ? directSupplierId.value
+        : this.directSupplierId,
+    directUnitCost: directUnitCost ?? this.directUnitCost,
   );
   SalesOrderLine copyWithCompanion(SalesOrderLinesCompanion data) {
     return SalesOrderLine(
@@ -23893,6 +24020,12 @@ class SalesOrderLine extends DataClass implements Insertable<SalesOrderLine> {
       vatStatus: data.vatStatus.present ? data.vatStatus.value : this.vatStatus,
       vatRateBp: data.vatRateBp.present ? data.vatRateBp.value : this.vatRateBp,
       unitPrice: data.unitPrice.present ? data.unitPrice.value : this.unitPrice,
+      directSupplierId: data.directSupplierId.present
+          ? data.directSupplierId.value
+          : this.directSupplierId,
+      directUnitCost: data.directUnitCost.present
+          ? data.directUnitCost.value
+          : this.directUnitCost,
     );
   }
 
@@ -23913,7 +24046,9 @@ class SalesOrderLine extends DataClass implements Insertable<SalesOrderLine> {
           ..write('customerDiscountBp: $customerDiscountBp, ')
           ..write('vatStatus: $vatStatus, ')
           ..write('vatRateBp: $vatRateBp, ')
-          ..write('unitPrice: $unitPrice')
+          ..write('unitPrice: $unitPrice, ')
+          ..write('directSupplierId: $directSupplierId, ')
+          ..write('directUnitCost: $directUnitCost')
           ..write(')'))
         .toString();
   }
@@ -23935,6 +24070,8 @@ class SalesOrderLine extends DataClass implements Insertable<SalesOrderLine> {
     vatStatus,
     vatRateBp,
     unitPrice,
+    directSupplierId,
+    directUnitCost,
   );
   @override
   bool operator ==(Object other) =>
@@ -23954,7 +24091,9 @@ class SalesOrderLine extends DataClass implements Insertable<SalesOrderLine> {
           other.customerDiscountBp == this.customerDiscountBp &&
           other.vatStatus == this.vatStatus &&
           other.vatRateBp == this.vatRateBp &&
-          other.unitPrice == this.unitPrice);
+          other.unitPrice == this.unitPrice &&
+          other.directSupplierId == this.directSupplierId &&
+          other.directUnitCost == this.directUnitCost);
 }
 
 class SalesOrderLinesCompanion extends UpdateCompanion<SalesOrderLine> {
@@ -23973,6 +24112,8 @@ class SalesOrderLinesCompanion extends UpdateCompanion<SalesOrderLine> {
   final Value<String?> vatStatus;
   final Value<int?> vatRateBp;
   final Value<int> unitPrice;
+  final Value<int?> directSupplierId;
+  final Value<int> directUnitCost;
   const SalesOrderLinesCompanion({
     this.id = const Value.absent(),
     this.orderId = const Value.absent(),
@@ -23989,6 +24130,8 @@ class SalesOrderLinesCompanion extends UpdateCompanion<SalesOrderLine> {
     this.vatStatus = const Value.absent(),
     this.vatRateBp = const Value.absent(),
     this.unitPrice = const Value.absent(),
+    this.directSupplierId = const Value.absent(),
+    this.directUnitCost = const Value.absent(),
   });
   SalesOrderLinesCompanion.insert({
     this.id = const Value.absent(),
@@ -24006,6 +24149,8 @@ class SalesOrderLinesCompanion extends UpdateCompanion<SalesOrderLine> {
     this.vatStatus = const Value.absent(),
     this.vatRateBp = const Value.absent(),
     this.unitPrice = const Value.absent(),
+    this.directSupplierId = const Value.absent(),
+    this.directUnitCost = const Value.absent(),
   }) : orderId = Value(orderId),
        productId = Value(productId),
        qty = Value(qty);
@@ -24025,6 +24170,8 @@ class SalesOrderLinesCompanion extends UpdateCompanion<SalesOrderLine> {
     Expression<String>? vatStatus,
     Expression<int>? vatRateBp,
     Expression<int>? unitPrice,
+    Expression<int>? directSupplierId,
+    Expression<int>? directUnitCost,
   }) {
     return RawValuesInsertable({
       if (id != null) 'id': id,
@@ -24043,6 +24190,8 @@ class SalesOrderLinesCompanion extends UpdateCompanion<SalesOrderLine> {
       if (vatStatus != null) 'vat_status': vatStatus,
       if (vatRateBp != null) 'vat_rate_bp': vatRateBp,
       if (unitPrice != null) 'unit_price': unitPrice,
+      if (directSupplierId != null) 'direct_supplier_id': directSupplierId,
+      if (directUnitCost != null) 'direct_unit_cost': directUnitCost,
     });
   }
 
@@ -24062,6 +24211,8 @@ class SalesOrderLinesCompanion extends UpdateCompanion<SalesOrderLine> {
     Value<String?>? vatStatus,
     Value<int?>? vatRateBp,
     Value<int>? unitPrice,
+    Value<int?>? directSupplierId,
+    Value<int>? directUnitCost,
   }) {
     return SalesOrderLinesCompanion(
       id: id ?? this.id,
@@ -24079,6 +24230,8 @@ class SalesOrderLinesCompanion extends UpdateCompanion<SalesOrderLine> {
       vatStatus: vatStatus ?? this.vatStatus,
       vatRateBp: vatRateBp ?? this.vatRateBp,
       unitPrice: unitPrice ?? this.unitPrice,
+      directSupplierId: directSupplierId ?? this.directSupplierId,
+      directUnitCost: directUnitCost ?? this.directUnitCost,
     );
   }
 
@@ -24130,6 +24283,12 @@ class SalesOrderLinesCompanion extends UpdateCompanion<SalesOrderLine> {
     if (unitPrice.present) {
       map['unit_price'] = Variable<int>(unitPrice.value);
     }
+    if (directSupplierId.present) {
+      map['direct_supplier_id'] = Variable<int>(directSupplierId.value);
+    }
+    if (directUnitCost.present) {
+      map['direct_unit_cost'] = Variable<int>(directUnitCost.value);
+    }
     return map;
   }
 
@@ -24150,7 +24309,9 @@ class SalesOrderLinesCompanion extends UpdateCompanion<SalesOrderLine> {
           ..write('customerDiscountBp: $customerDiscountBp, ')
           ..write('vatStatus: $vatStatus, ')
           ..write('vatRateBp: $vatRateBp, ')
-          ..write('unitPrice: $unitPrice')
+          ..write('unitPrice: $unitPrice, ')
+          ..write('directSupplierId: $directSupplierId, ')
+          ..write('directUnitCost: $directUnitCost')
           ..write(')'))
         .toString();
   }
@@ -39299,6 +39460,7 @@ typedef $$ProductsTableCreateCompanionBuilder =
       Value<bool> isActive,
       Value<String?> notes,
       Value<String?> modelNo,
+      Value<bool> specialOrder,
     });
 typedef $$ProductsTableUpdateCompanionBuilder =
     ProductsCompanion Function({
@@ -39326,6 +39488,7 @@ typedef $$ProductsTableUpdateCompanionBuilder =
       Value<bool> isActive,
       Value<String?> notes,
       Value<String?> modelNo,
+      Value<bool> specialOrder,
     });
 
 final class $$ProductsTableReferences
@@ -39840,6 +40003,11 @@ class $$ProductsTableFilterComposer
 
   ColumnFilters<String> get modelNo => $composableBuilder(
     column: $table.modelNo,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get specialOrder => $composableBuilder(
+    column: $table.specialOrder,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -40420,6 +40588,11 @@ class $$ProductsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<bool> get specialOrder => $composableBuilder(
+    column: $table.specialOrder,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   $$CategoriesTableOrderingComposer get categoryId {
     final $$CategoriesTableOrderingComposer composer = $composerBuilder(
       composer: this,
@@ -40589,6 +40762,11 @@ class $$ProductsTableAnnotationComposer
 
   GeneratedColumn<String> get modelNo =>
       $composableBuilder(column: $table.modelNo, builder: (column) => column);
+
+  GeneratedColumn<bool> get specialOrder => $composableBuilder(
+    column: $table.specialOrder,
+    builder: (column) => column,
+  );
 
   $$CategoriesTableAnnotationComposer get categoryId {
     final $$CategoriesTableAnnotationComposer composer = $composerBuilder(
@@ -41134,6 +41312,7 @@ class $$ProductsTableTableManager
                 Value<bool> isActive = const Value.absent(),
                 Value<String?> notes = const Value.absent(),
                 Value<String?> modelNo = const Value.absent(),
+                Value<bool> specialOrder = const Value.absent(),
               }) => ProductsCompanion(
                 createdAt: createdAt,
                 updatedAt: updatedAt,
@@ -41159,6 +41338,7 @@ class $$ProductsTableTableManager
                 isActive: isActive,
                 notes: notes,
                 modelNo: modelNo,
+                specialOrder: specialOrder,
               ),
           createCompanionCallback:
               ({
@@ -41186,6 +41366,7 @@ class $$ProductsTableTableManager
                 Value<bool> isActive = const Value.absent(),
                 Value<String?> notes = const Value.absent(),
                 Value<String?> modelNo = const Value.absent(),
+                Value<bool> specialOrder = const Value.absent(),
               }) => ProductsCompanion.insert(
                 createdAt: createdAt,
                 updatedAt: updatedAt,
@@ -41211,6 +41392,7 @@ class $$ProductsTableTableManager
                 isActive: isActive,
                 notes: notes,
                 modelNo: modelNo,
+                specialOrder: specialOrder,
               ),
           withReferenceMapper: (p0) => p0
               .map(
@@ -59956,6 +60138,8 @@ typedef $$SalesOrderLinesTableCreateCompanionBuilder =
       Value<String?> vatStatus,
       Value<int?> vatRateBp,
       Value<int> unitPrice,
+      Value<int?> directSupplierId,
+      Value<int> directUnitCost,
     });
 typedef $$SalesOrderLinesTableUpdateCompanionBuilder =
     SalesOrderLinesCompanion Function({
@@ -59974,6 +60158,8 @@ typedef $$SalesOrderLinesTableUpdateCompanionBuilder =
       Value<String?> vatStatus,
       Value<int?> vatRateBp,
       Value<int> unitPrice,
+      Value<int?> directSupplierId,
+      Value<int> directUnitCost,
     });
 
 final class $$SalesOrderLinesTableReferences
@@ -60098,6 +60284,16 @@ class $$SalesOrderLinesTableFilterComposer
     builder: (column) => ColumnFilters(column),
   );
 
+  ColumnFilters<int> get directSupplierId => $composableBuilder(
+    column: $table.directSupplierId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get directUnitCost => $composableBuilder(
+    column: $table.directUnitCost,
+    builder: (column) => ColumnFilters(column),
+  );
+
   $$SalesOrdersTableFilterComposer get orderId {
     final $$SalesOrdersTableFilterComposer composer = $composerBuilder(
       composer: this,
@@ -60219,6 +60415,16 @@ class $$SalesOrderLinesTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<int> get directSupplierId => $composableBuilder(
+    column: $table.directSupplierId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get directUnitCost => $composableBuilder(
+    column: $table.directUnitCost,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   $$SalesOrdersTableOrderingComposer get orderId {
     final $$SalesOrdersTableOrderingComposer composer = $composerBuilder(
       composer: this,
@@ -60328,6 +60534,16 @@ class $$SalesOrderLinesTableAnnotationComposer
   GeneratedColumn<int> get unitPrice =>
       $composableBuilder(column: $table.unitPrice, builder: (column) => column);
 
+  GeneratedColumn<int> get directSupplierId => $composableBuilder(
+    column: $table.directSupplierId,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get directUnitCost => $composableBuilder(
+    column: $table.directUnitCost,
+    builder: (column) => column,
+  );
+
   $$SalesOrdersTableAnnotationComposer get orderId {
     final $$SalesOrdersTableAnnotationComposer composer = $composerBuilder(
       composer: this,
@@ -60420,6 +60636,8 @@ class $$SalesOrderLinesTableTableManager
                 Value<String?> vatStatus = const Value.absent(),
                 Value<int?> vatRateBp = const Value.absent(),
                 Value<int> unitPrice = const Value.absent(),
+                Value<int?> directSupplierId = const Value.absent(),
+                Value<int> directUnitCost = const Value.absent(),
               }) => SalesOrderLinesCompanion(
                 id: id,
                 orderId: orderId,
@@ -60436,6 +60654,8 @@ class $$SalesOrderLinesTableTableManager
                 vatStatus: vatStatus,
                 vatRateBp: vatRateBp,
                 unitPrice: unitPrice,
+                directSupplierId: directSupplierId,
+                directUnitCost: directUnitCost,
               ),
           createCompanionCallback:
               ({
@@ -60454,6 +60674,8 @@ class $$SalesOrderLinesTableTableManager
                 Value<String?> vatStatus = const Value.absent(),
                 Value<int?> vatRateBp = const Value.absent(),
                 Value<int> unitPrice = const Value.absent(),
+                Value<int?> directSupplierId = const Value.absent(),
+                Value<int> directUnitCost = const Value.absent(),
               }) => SalesOrderLinesCompanion.insert(
                 id: id,
                 orderId: orderId,
@@ -60470,6 +60692,8 @@ class $$SalesOrderLinesTableTableManager
                 vatStatus: vatStatus,
                 vatRateBp: vatRateBp,
                 unitPrice: unitPrice,
+                directSupplierId: directSupplierId,
+                directUnitCost: directUnitCost,
               ),
           withReferenceMapper: (p0) => p0
               .map(

@@ -33,6 +33,13 @@ class OrderLine {
   int? quotedPrice;
   int? baseBp;
 
+  /// A special order (صنف تحت الطلب): its selling price per unit, and the
+  /// supplier it comes from direct at [directUnitCost]. Null for list items.
+  int? specialPrice;
+  int? directSupplierId;
+  int directUnitCost = 0;
+  bool get isSpecial => specialPrice != null;
+
   /// The extra discount typed on the line, in points (0 when blank or wrong).
   int get extraBp => ((double.tryParse(extra.text.trim().replaceAll(',', '.')) ?? 0) * 100).round().clamp(0, 10000);
 
@@ -62,7 +69,13 @@ class OrderLinesEditor extends ConsumerStatefulWidget {
     this.withDiscount = false,
     this.inStockOnly = true,
     this.netPrices = false,
+    this.onSpecial,
   });
+
+  /// Adds a line for a product the shop does not stock (made on the spot,
+  /// priced from the supplier's cost and the profit). Null hides the button.
+  final Future<OrderLine?> Function()? onSpecial;
+
 
   /// Sales: show each line's discount and net price (customer + extra) and
   /// total after discount, not only at list price.
@@ -166,6 +179,21 @@ class _OrderLinesEditorState extends ConsumerState<OrderLinesEditor> {
               label: const Text('تصفح الأصناف (F3)'),
             ),
             NewProductButton(onAdded: _add),
+            if (widget.onSpecial != null)
+              Padding(
+                padding: const EdgeInsetsDirectional.only(start: 8),
+                child: OutlinedButton.icon(
+                  onPressed: () async {
+                    final line = await widget.onSpecial!();
+                    if (line == null || !mounted) return;
+                    widget.lines.add(line);
+                    setState(() {});
+                    widget.onChanged();
+                  },
+                  icon: const Icon(Icons.local_shipping_outlined),
+                  label: const Text('صنف تحت الطلب'),
+                ),
+              ),
           ]),
           const SizedBox(height: 10),
           Container(
@@ -237,7 +265,7 @@ class _OrderLinesEditorState extends ConsumerState<OrderLinesEditor> {
               Text('${p.nameAr}${p.variant == null ? '' : ' (${p.variant})'}', overflow: TextOverflow.ellipsis),
               ModelTag(p.modelNo),
             ]),
-            Text('${p.code}${p.manufacturerCode.isEmpty ? '' : ' · ${p.manufacturerCode}'}',
+            Text('${p.code}${p.manufacturerCode.isEmpty ? '' : ' · ${p.manufacturerCode}'}${l.isSpecial ? ' · تحت الطلب (توريد مباشر)' : ''}',
                 style: const TextStyle(fontSize: 11, color: AppColors.muted)),
           ]),
         ),

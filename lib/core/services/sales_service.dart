@@ -663,7 +663,7 @@ class SalesService {
     final q = db.select(db.salesInvoices).join([
       leftOuterJoin(db.customers, db.customers.id.equalsExp(db.salesInvoices.customerId)),
     ])
-      ..where(db.salesInvoices.deliveryMethod.isIn([DeliveryMethod.delivery, DeliveryMethod.direct]) &
+      ..where(db.salesInvoices.deliveryMethod.isIn([DeliveryMethod.delivery, DeliveryMethod.direct, DeliveryMethod.elsewhere]) &
           db.salesInvoices.status.equals(DocStatus.active))
       ..orderBy([OrderingTerm.desc(db.salesInvoices.id)]);
     return q.watch().map((rows) => [
@@ -857,11 +857,17 @@ abstract final class DeliveryMethod {
   static const pickup = 'pickup';
   static const delivery = 'delivery';
   static const direct = 'direct';
-  static const all = [pickup, delivery, direct];
+
+  /// Paid at the shop, collected by the customer somewhere else (a
+  /// supplier, another warehouse) with a «إذن استلام». [SalesInvoice.deliveryAddress]
+  /// holds where.
+  static const elsewhere = 'pickup_elsewhere';
+  static const all = [pickup, delivery, direct, elsewhere];
 
   static String label(String? m) => switch (m) {
     delivery => 'توصيل للعميل',
     direct => 'توريد مباشر من المورد',
+    elsewhere => 'استلام من مكان آخر (إذن استلام)',
     _ => 'استلام من المعرض',
   };
 }

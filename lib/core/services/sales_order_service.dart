@@ -49,7 +49,24 @@ abstract final class SaleChannel {
 }
 
 class SoLineInput {
-  const SoLineInput({required this.productId, required this.qty, this.extraDiscountBp = 0, this.priceListId});
+  const SoLineInput({
+    required this.productId,
+    required this.qty,
+    this.extraDiscountBp = 0,
+    this.priceListId,
+    this.specialPrice,
+    this.directSupplierId,
+    this.directUnitCost = 0,
+  });
+
+  /// A special order (صنف تحت الطلب): the selling price per unit set from
+  /// the supplier's cost and the shop's profit; no price list is used.
+  final int? specialPrice;
+
+  /// Goes from this supplier straight to the customer, at [directUnitCost]
+  /// (piastres per unit, the estimate; it can be corrected before delivery).
+  final int? directSupplierId;
+  final int directUnitCost;
 
   final int productId;
 
@@ -63,7 +80,38 @@ class SoLineInput {
   final int? priceListId;
 }
 
+/// The pricing type of a special-order line: its price was set from the
+/// supplier's cost and the shop's profit, not from a price list.
+const specialPricing = 'تحت الطلب';
+
+/// A special-order line sold and not yet delivered: to be bought from the
+/// supplier and sent to the customer.
+class SpecialToBuy {
+  const SpecialToBuy({
+    required this.orderId,
+    required this.orderNumber,
+    required this.status,
+    required this.customerName,
+    required this.line,
+    required this.productName,
+    this.supplierName,
+    this.supplierPhone,
+  });
+
+  final int orderId;
+  final String orderNumber;
+  final String status;
+  final String customerName;
+  final SalesOrderLine line;
+  final String productName;
+  final String? supplierName;
+  final String? supplierPhone;
+
+  int get remaining => line.qty - line.qtyDelivered;
+}
+
 class SoLineRow {
+
   const SoLineRow(this.line, this.productCode, this.productName);
 
   final SalesOrderLine line;
@@ -176,13 +224,26 @@ class SalesOrderService {
                 : null),
           ));
       for (final l in lines) {
+        final special = l.specialPrice;
+        if (special != null) {
+          final p = await (db.select(db.products)..where((t) => t.id.equals(l.productId))).getSingle();
+          if (!p.specialOrder && !user.isAdmin) {
+            throw ValidationException('السعر اليدوي يلزمه موافقة المدير (${p.nameAr})');
+          }
+          if (special < 0 || l.directUnitCost < 0) throw ValidationException('السعر لا يمكن أن يكون سالباً');
+        }
         final lineId = await db.into(db.salesOrderLines).insert(SalesOrderLinesCompanion.insert(
             orderId: id,
             productId: l.productId,
             qty: l.qty,
             extraDiscountBp: Value(l.extraDiscountBp),
-            priceListId: Value(l.priceListId)));
-        await _price(lineId, customer);
+            priceListId: Value(special == null ? l.priceListId : null),
+            listPrice: Value(special ?? 0),
+            unitPrice: Value(special == null ? 0 : applyDiscount(special, l.extraDiscountBp.clamp(0, 10000))),
+            pricingType: Value(special == null ? null : specialPricing),
+            directSupplierId: Value(l.directSupplierId),
+            directUnitCost: Value(l.directUnitCost)));
+        if (special == null) await _price(lineId, customer);
       }
       await AuditService(db).log(action: AuditAction.create, entity: 'sales_order', entityId: id, userId: user.id);
       if (lines.any((l) => l.extraDiscountBp > cashierMaxExtraBp)) {
@@ -275,6 +336,8 @@ class SalesOrderService {
           .any((a) => a.kind == ApprovalKind.extraDiscount);
       for (final l in lines) {
         final p = await (db.select(db.products)..where((t) => t.id.equals(l.productId))).getSingle();
+        // A special order keeps the price set from its cost and profit.
+        if (l.pricingType == specialPricing && !manualPrices.containsKey(l.id)) continue;
         final manual = manualPrices[l.id];
         if (manual != null) {
           if (!user.isAdmin) throw ValidationException('السعر اليدوي يلزمه موافقة المدير (${p.nameAr})');
@@ -337,6 +400,8 @@ class SalesOrderService {
       // shortage that can be ordered from a supplier.
       final reservations = ReservationService(db);
       for (final l in await (db.select(db.salesOrderLines)..where((t) => t.orderId.equals(id))).get()) {
+        // Sent straight from the supplier: nothing to hold in stock.
+        if (l.directSupplierId != null) continue;
         await reservations.holdForLine(l, order.customerId, l.qty - l.qtyDelivered,
             note: 'أمر بيع ${order.number}', userId: user.id);
       }
@@ -355,7 +420,7 @@ class SalesOrderService {
     for (final row in (await detail(id)).lines) {
       final l = row.line;
       final left = l.qty - l.qtyDelivered;
-      if (left <= 0) continue;
+      if (left <= 0 || l.directSupplierId != null) continue;
       final held = await reservations.heldForLine(l.id);
       final onOrder = await _onOrderFor(l.id);
       result.add(SoShortage(row, held, onOrder, (left - held - onOrder).clamp(0, left)));
@@ -432,10 +497,19 @@ class SalesOrderService {
         if (e.value > l.qty - l.qtyDelivered) {
           throw ValidationException('الكمية المسلّمة أكبر من المتبقي في الأمر');
         }
+        if (l.pricingType == specialPricing && l.directSupplierId == null) {
+          final p = await (db.select(db.products)..where((t) => t.id.equals(l.productId))).getSingle();
+          if (p.specialOrder) {
+            throw ValidationException('حدد مورد الصنف تحت الطلب "${p.nameAr}" وتكلفته قبل التسليم (اضغط على اسمه في الأمر)');
+          }
+        }
+
         inputs.add(SaleLineInput(
           productId: l.productId,
           qty: e.value,
           unitPrice: l.unitPrice,
+          directSupplierId: l.directSupplierId,
+          directUnitCost: l.directUnitCost,
           locked: PricingSnapshot(
             priceListId: l.priceListId,
             listPrice: l.priceListId == null ? null : l.listPrice,
@@ -490,7 +564,63 @@ class SalesOrderService {
     });
   }
 
+  /// Special-order lines (and any line sent direct from a supplier) on
+  /// confirmed orders that are not delivered yet: what still has to be
+  /// bought and sent. The reminder on the dashboard and in Orders.
+  Stream<List<SpecialToBuy>> watchSpecialToBuy() {
+    return db.customSelect(
+      '''
+      SELECT l.*, o.number AS order_number, o.status AS order_status, o.id AS oid,
+             c.name AS customer_name, p.name_ar AS product_name,
+             s.name AS supplier_name, s.phone AS supplier_phone
+      FROM sales_order_lines l
+      JOIN sales_orders o ON o.id = l.order_id
+      JOIN customers c ON c.id = o.customer_id
+      JOIN products p ON p.id = l.product_id
+      LEFT JOIN suppliers s ON s.id = l.direct_supplier_id
+      WHERE o.status IN ('${SoStatus.confirmed}', '${SoStatus.partlyDelivered}')
+        AND l.qty_delivered < l.qty
+        AND (l.direct_supplier_id IS NOT NULL OR p.special_order = 1)
+      ORDER BY o.id
+      ''',
+      readsFrom: {db.salesOrderLines, db.salesOrders, db.customers, db.products, db.suppliers},
+    ).watch().map((rows) => [
+          for (final r in rows)
+            SpecialToBuy(
+              orderId: r.read<int>('oid'),
+              orderNumber: r.read<String>('order_number'),
+              status: r.read<String>('order_status'),
+              customerName: r.read<String>('customer_name'),
+              line: db.salesOrderLines.map(r.data),
+              productName: r.read<String>('product_name'),
+              supplierName: r.readNullable<String>('supplier_name'),
+              supplierPhone: r.readNullable<String>('supplier_phone'),
+            ),
+        ]);
+  }
+
+  /// The supplier and real cost of a special-order line, before it is
+  /// delivered (the supplier's final price may differ from the estimate).
+  /// Admin only. The selling price does not change.
+  Future<void> setDirectSupply(int lineId, {required int? supplierId, required int unitCost, required User user}) {
+    return db.transaction(() async {
+      if (!user.isAdmin) throw ValidationException('تعديل مورد وتكلفة الطلب الخاص للمدير');
+      if (unitCost < 0) throw ValidationException('التكلفة لا تكون سالبة');
+      final l = await (db.select(db.salesOrderLines)..where((t) => t.id.equals(lineId))).getSingle();
+      if (l.qtyDelivered > 0) throw ValidationException('سُلِّم جزء من السطر؛ لا يتغير مورده');
+      await (db.update(db.salesOrderLines)..where((t) => t.id.equals(lineId)))
+          .write(SalesOrderLinesCompanion(directSupplierId: Value(supplierId), directUnitCost: Value(unitCost)));
+      await AuditService(db).log(
+          action: AuditAction.update,
+          entity: 'sales_order',
+          entityId: l.orderId,
+          userId: user.id,
+          details: 'طلب خاص: المورد والتكلفة ${(unitCost / 100).toStringAsFixed(2)}');
+    });
+  }
+
   /// A quotation past its last valid day.
+
   static bool isExpired(SalesOrder o, {DateTime? now}) {
     if (o.status != SoStatus.quotation || o.validUntil == null) return false;
     final d = o.validUntil!;
@@ -524,15 +654,23 @@ class SalesOrderService {
           ));
       final revCustomer = await (db.select(db.customers)..where((t) => t.id.equals(old.customerId))).getSingle();
       for (final l in await (db.select(db.salesOrderLines)..where((t) => t.orderId.equals(id))).get()) {
+        final special = l.pricingType == specialPricing;
         final lineId = await db.into(db.salesOrderLines).insert(SalesOrderLinesCompanion.insert(
               orderId: newId,
               productId: l.productId,
               qty: l.qty,
               extraDiscountBp: Value(l.extraDiscountBp),
               priceListId: Value(l.priceListId),
+              listPrice: Value(special ? l.listPrice : 0),
+              unitPrice: Value(special ? l.unitPrice : 0),
+              pricingType: Value(special ? specialPricing : null),
+              directSupplierId: Value(l.directSupplierId),
+              directUnitCost: Value(l.directUnitCost),
             ));
-        // The revision is priced as of today, like a new quotation.
-        await _price(lineId, revCustomer);
+        // The revision is priced as of today, like a new quotation; a
+        // special order keeps its own price.
+        if (!special) await _price(lineId, revCustomer);
+
       }
       await (db.update(db.salesOrders)..where((t) => t.id.equals(id)))
           .write(SalesOrdersCompanion(status: const Value(SoStatus.revised), updatedAt: Value(now)));

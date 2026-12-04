@@ -23,6 +23,7 @@ import '../../core/services/sales_order_service.dart';
 import '../../core/theme.dart';
 import '../../core/widgets/feedback.dart';
 import 'order_lines_editor.dart';
+import 'special_order_dialog.dart';
 import 'sale_preview_dialog.dart';
 
 String soStatusLabel(String s) => switch (s) {
@@ -147,6 +148,7 @@ class _NewSoDialogState extends ConsumerState<_NewSoDialog> {
   /// The chosen customer's discount (category + own) on [l], so the form
   /// shows the price the quotation will have.
   Future<void> _priceLine(OrderLine l) async {
+    if (l.isSpecial) return;
     final id = _customerId;
     if (id == null) {
       l.quotedPrice = null;
@@ -194,7 +196,15 @@ class _NewSoDialogState extends ConsumerState<_NewSoDialog> {
         await showMessage(context, 'بيانات غير صحيحة: ${l.row.product.nameAr}');
         return;
       }
-      inputs.add(SoLineInput(productId: l.row.product.id, qty: q, extraDiscountBp: bp, priceListId: l.priceListId));
+      inputs.add(SoLineInput(
+        productId: l.row.product.id,
+        qty: q,
+        extraDiscountBp: bp,
+        priceListId: l.priceListId,
+        specialPrice: l.specialPrice,
+        directSupplierId: l.directSupplierId,
+        directUnitCost: l.directUnitCost,
+      ));
     }
     final id = await runGuarded(
         context,
@@ -264,6 +274,8 @@ class _NewSoDialogState extends ConsumerState<_NewSoDialog> {
                 onChanged: () => setState(() {}),
                 withDiscount: true,
                 netPrices: true,
+                onSpecial: () => showSpecialOrderDialog(context),
+
               ),
               const SizedBox(height: 8),
               TextField(
@@ -420,7 +432,7 @@ class _SoDetailDialogState extends ConsumerState<_SoDetailDialog> {
     // A line with no approved price needs one typed, by the admin.
     final manual = <int, int>{};
     for (final (l, q) in quotes) {
-      if (q != null) continue;
+      if (q != null || l.pricingType == specialPricing) continue;
       final name = _detail!.lines.firstWhere((x) => x.line.id == l.id).productName;
       if (!user.isAdmin) {
         await showMessage(context, 'لا يوجد سعر معتمد للصنف "$name" — يلزم موافقة المدير');
@@ -452,11 +464,14 @@ class _SoDetailDialogState extends ConsumerState<_SoDetailDialog> {
                 SaleLineInput(
                   productId: l.productId,
                   qty: l.qty,
-                  unitPrice: q?.unitPrice ?? manual[l.id]!,
+                  unitPrice: l.pricingType == specialPricing ? l.unitPrice : q?.unitPrice ?? manual[l.id]!,
+                  directSupplierId: l.directSupplierId,
+                  directUnitCost: l.directUnitCost,
                   locked: PricingSnapshot(
                     priceListId: q?.quote.priceListId,
-                    listPrice: q?.listPrice,
-                    pricingType: q?.pricingType,
+                    listPrice: l.pricingType == specialPricing ? l.listPrice : q?.listPrice,
+                    pricingType: l.pricingType == specialPricing ? specialPricing : q?.pricingType,
+
                     sellingPolicyId: q?.policy?.id,
                     policyBp: q?.policyBp ?? 0,
                     customerBp: q?.customerBp ?? 0,
@@ -474,7 +489,56 @@ class _SoDetailDialogState extends ConsumerState<_SoDetailDialog> {
     await _act((u) => svc.confirm(widget.orderId, manualPrices: manual, approvalReason: reason, user: u));
   }
 
+  /// Owner: the supplier and the real cost of a special-order line, before
+  /// it is delivered.
+  Future<void> _editDirect(SoLineRow l) async {
+    final suppliers = await ref.read(partyServiceProvider).watchSuppliers().first;
+    if (!mounted) return;
+    int? supplierId = l.line.directSupplierId;
+    final cost = TextEditingController(
+        text: l.line.directUnitCost == 0 ? '' : formatMoney(l.line.directUnitCost).replaceAll(',', ''));
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setLocal) => AlertDialog(
+          title: Text('مورد وتكلفة: ${l.productName}'),
+          content: SizedBox(
+            width: 420,
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              DropdownButtonFormField<int>(
+                initialValue: supplierId,
+                isExpanded: true,
+                decoration: const InputDecoration(labelText: 'المورد'),
+                items: [for (final s in suppliers) DropdownMenuItem(value: s.id, child: Text(s.name))],
+                onChanged: (v) => setLocal(() => supplierId = v),
+              ),
+              TextField(
+                controller: cost,
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                decoration: const InputDecoration(labelText: 'سعر المورد للوحدة'),
+              ),
+              const SizedBox(height: 6),
+              const Text('سعر البيع للعميل لا يتغير. عند التسليم يُسجَّل المبلغ على المورد بفاتورة توريد مباشر.',
+                  style: TextStyle(fontSize: 12)),
+            ]),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(context, false), child: const Text(Strings.cancel)),
+            FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text(Strings.save)),
+          ],
+        ),
+      ),
+    );
+    final value = parseMoney(cost.text) ?? 0;
+    cost.dispose();
+    if (ok != true || !mounted) return;
+    await _act((u) => ref
+        .read(salesOrderServiceProvider)
+        .setDirectSupply(l.line.id, supplierId: supplierId, unitCost: value, user: u));
+  }
+
   /// Puts what is short on a draft purchase order to a supplier.
+
   Future<void> _orderShort() async {
     final suppliers = await ref.read(partyServiceProvider).watchSuppliers().first;
     if (!mounted) return;
@@ -601,7 +665,21 @@ class _SoDetailDialogState extends ConsumerState<_SoDetailDialog> {
                   ]),
                   for (final l in d.lines)
                     TableRow(children: [
-                      Text(l.productName),
+                      l.line.pricingType == specialPricing || l.line.directSupplierId != null
+                          ? InkWell(
+                              onTap: ref.read(currentUserProvider)?.isAdmin ?? false
+                                  ? () => _editDirect(l)
+                                  : null,
+                              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                                Text(l.productName),
+                                Text(
+                                  'تحت الطلب · ${l.line.directSupplierId == null ? 'حدد المورد' : 'توريد مباشر'}'
+                                  '${l.line.directUnitCost > 0 ? ' · تكلفة ${formatMoney(l.line.directUnitCost)}' : ''}',
+                                  style: const TextStyle(fontSize: 11, color: AppColors.warn),
+                                ),
+                              ]),
+                            )
+                          : Text(l.productName),
                       Text(formatQty(l.line.qty)),
                       Text(formatQty(l.line.qtyDelivered)),
                       Text(formatQty(l.remaining)),

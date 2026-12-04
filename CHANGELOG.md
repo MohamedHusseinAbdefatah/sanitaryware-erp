@@ -2,6 +2,50 @@
 
 Versions follow `version:` in `pubspec.yaml` and `lib/core/version.dart`.
 
+## 2.9.0
+
+The client's notes after 2.8.0. Database schema 21 (adds a special-order
+flag on products and a direct supplier and cost on sales order lines; the
+upgrade is automatic and keeps all data).
+
+- Special orders («صنف تحت الطلب»): from the quotation form, a product the
+  shop does not stock or price-list is made on the spot with its supplier,
+  the supplier's price and the profit (% on cost or an amount); the selling
+  price is worked out and can be changed. Confirming keeps that price and
+  holds no stock. "أصناف تحت الطلب تحتاج شراء" on the dashboard and "تحت
+  الطلب للشراء" in Orders list what is still to buy, grouped by supplier,
+  with "طلب من المورد واتساب". The owner can set the real supplier and cost
+  before delivery; delivering sends it from the supplier straight to the
+  customer (a direct purchase invoice owed to the supplier), never through
+  stock.
+- Purchases received later: "البضاعة لم تُستلم بعد" on a purchase invoice
+  books it on the supplier at once and keeps the goods in a "بضاعة لم
+  تُستلم" place (not sellable). "استلام البضاعة" on the invoice moves what
+  arrived, in parts, into the chosen place, keeping its cost. The list shows
+  مستلمة / استلام جزئي / لم تُستلم, the invoice shows what is still to come,
+  and the dashboard lists purchases not fully received. Cancelling still
+  takes the goods back from wherever they are.
+- Collected somewhere else: delivery method "استلام من مكان آخر (إذن
+  استلام)" with the place and the person there. «إذن استلام» from the sale
+  (print or WhatsApp): items, quantities and where each is collected, no
+  prices, the invoice number and whether it is paid. "تم الاستلام / التسليم"
+  with who received it.
+- Rounding: "تقريب" on the sale invoice takes the total down to the step in
+  Settings (1, 5, 10 or 50 EGP); the difference becomes invoice discount.
+- Settlement discount («خصم تسوية»): a small remainder the customer won't
+  pay (or a supplier forgave) closes the invoice as paid. It is not cash: it
+  posts to new accounts "خصم مسموح به (تسوية وتقريب)" and "خصم مكتسب من
+  الموردين", shows in the statement, and is not counted in today's
+  collections. "الباقي خصم تسوية" when saving a sale, or "خصم تسوية
+  للمتبقي" / "خصم تسوية من المورد" on a saved invoice. A cashier may settle
+  up to the limit in Settings (50 EGP by default); above it, the owner.
+- The printed sale invoice shows the price before discount, the discount %
+  and the price after discount on each line, and the total before discount
+  and total discount at the foot; the invoice page shows the same columns.
+- New guides: "المحاسبة ببساطة" (docs/accounting_guide_ar.pdf) and the
+  detailed guide (docs/complete_guide_ar.pdf): what is new, how the work
+  flows, every part of the program and whole scenarios step by step.
+
 ## 2.8.0
 
 The client's notes after 2.7.0. No database change.

@@ -128,6 +128,15 @@ class _PurchaseListScreenState extends ConsumerState<PurchaseListScreen> {
                               style: left > 0 ? const TextStyle(fontWeight: FontWeight.w700) : null);
                         }),
                         DataListColumn('الاستحقاق', sortValue: (r) => r.invoice.dueDate, flex: 2, (r) => Text(r.invoice.dueDate == null ? '' : formatDate(r.invoice.dueDate!))),
+                        DataListColumn('الاستلام', sortValue: (r) => r.pendingQty, flex: 2, (r) {
+                          if (r.invoice.status == DocStatus.cancelled) return const Text('');
+                          final (label, color) = switch (r.receipt) {
+                            'pending' => ('لم تُستلم', AppColors.bad),
+                            'partial' => ('استلام جزئي', AppColors.warn),
+                            _ => ('مستلمة', AppColors.good),
+                          };
+                          return Text(label, style: TextStyle(color: color, fontWeight: FontWeight.w700, fontSize: 12.5));
+                        }),
                         DataListColumn(Strings.status, flex: 2, numeric: true, (r) => payStatePill(stateOf(r))),
                       ],
                     ),

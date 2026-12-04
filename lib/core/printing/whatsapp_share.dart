@@ -96,16 +96,23 @@ Future<bool> _copyFileToClipboard(String path) async {
   }
 }
 
+/// Opens the chat with [phone] in WhatsApp with [text] typed, ready to send.
+Future<void> openWhatsAppText(String? phone, String text) => _openWhatsApp(whatsappNumber(phone), text: text);
+
 /// WhatsApp Desktop when it is installed, otherwise WhatsApp Web.
-Future<void> _openWhatsApp(String? number) async {
+Future<void> _openWhatsApp(String? number, {String? text}) async {
   if (!Platform.isWindows) return;
   var app = false;
   try {
     app = (await Process.run('reg', ['query', r'HKCR\whatsapp'])).exitCode == 0;
   } catch (_) {}
+  final t = text == null ? '' : Uri.encodeComponent(text);
   final url = app
-      ? (number == null ? 'whatsapp://' : 'whatsapp://send?phone=$number')
-      : (number == null ? 'https://web.whatsapp.com/' : 'https://wa.me/$number');
+      ? (number == null
+          ? (text == null ? 'whatsapp://' : 'whatsapp://send?text=$t')
+          : 'whatsapp://send?phone=$number${text == null ? '' : '&text=$t'}')
+      : (number == null ? 'https://web.whatsapp.com/' : 'https://wa.me/$number${text == null ? '' : '?text=$t'}');
+
   try {
     await Process.run('rundll32', ['url.dll,FileProtocolHandler', url]);
   } catch (_) {}
@@ -127,4 +134,15 @@ Future<void> sharePurchaseInvoice(BuildContext context, WidgetRef ref, int invoi
       name: 'فاتورة شراء ${d.invoice.number}',
       phone: d.supplier.phone,
       build: (company, fonts) => purchaseInvoicePdf(d, company, fonts));
+}
+
+/// The «إذن استلام» of a sale on WhatsApp, to the customer.
+Future<void> sharePickupNote(BuildContext context, WidgetRef ref, int invoiceId) async {
+  final d = await ref.read(salesServiceProvider).detail(invoiceId);
+  final lines = await pickupLinesFor(ref.read(databaseProvider), d);
+  if (!context.mounted) return;
+  await shareOnWhatsApp(context, ref,
+      name: 'إذن استلام ${d.invoice.number}',
+      phone: d.customer?.phone,
+      build: (company, fonts) => pickupNotePdf(d, lines, company, fonts));
 }

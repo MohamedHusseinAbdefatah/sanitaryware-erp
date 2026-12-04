@@ -15,6 +15,7 @@ import '../../core/widgets/list_kit.dart';
 import '../purchases/purchase_orders_dialog.dart';
 import '../purchases/purchase_plan_dialog.dart';
 import 'sales_orders_dialog.dart';
+import 'special_to_buy_dialog.dart';
 
 final _salesOrdersProvider =
     StreamProvider.autoDispose<List<SoDetail>>((ref) => ref.watch(salesOrderServiceProvider).watchAll());
@@ -64,6 +65,16 @@ class _SalesOrdersScreenState extends ConsumerState<SalesOrdersScreen> {
               label: const Text(Strings.sales),
             ),
             SearchBox(hint: 'بحث برقم الأمر أو العميل', onChanged: (v) => setState(() => _search = v)),
+            Builder(builder: (context) {
+              final n = ref.watch(specialToBuyProvider).valueOrNull?.length ?? 0;
+              return OutlinedButton.icon(
+                style: n > 0 ? OutlinedButton.styleFrom(foregroundColor: AppColors.warn) : null,
+                onPressed: () => showSpecialToBuy(context),
+                icon: const Icon(Icons.local_shipping_outlined),
+                label: Text('تحت الطلب للشراء ($n)'),
+              );
+            }),
+
             OutlinedButton.icon(
               onPressed: () => showNewSalesOrder(context, quotation: true),
               icon: const Icon(Icons.request_quote_outlined),

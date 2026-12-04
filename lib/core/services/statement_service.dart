@@ -122,7 +122,9 @@ class StatementService {
           final p = db.payments.map(r.data);
           final chequeNo = r.readNullable<String>('cheque_no');
           final lowers = p.direction == lowering;
-          final kind = p.invoiceRefType == RefType.returnDoc
+          final kind = p.method == PaymentMethod.settlement
+              ? (partyType == PartyType.customer ? 'خصم تسوية للعميل' : 'خصم تسوية من المورد')
+              : p.invoiceRefType == RefType.returnDoc
               ? 'رد قيمة مرتجع'
               : lowers
                   ? (partyType == PartyType.customer ? 'سداد من العميل' : 'دفعة للمورد')
