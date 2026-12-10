@@ -4,10 +4,13 @@ import '../services/doc_types.dart';
 import '../theme.dart';
 
 /// Where an invoice stands with its money.
-enum PayState { paid, partial, unpaid, overdue, cancelled }
+enum PayState { paid, partial, unpaid, overdue, cancelled, returned }
 
-PayState payStateOf({required int total, required int paid, required String status, DateTime? dueDate}) {
+/// [paid] counts what settles the invoice: money, settlement and its returns
+/// (less what was refunded). [returned] is the value of its returns.
+PayState payStateOf({required int total, required int paid, required String status, DateTime? dueDate, int returned = 0}) {
   if (status == DocStatus.cancelled) return PayState.cancelled;
+  if (returned > 0 && returned >= total) return PayState.returned;
   if (total - paid <= 0) return PayState.paid;
   if (dueDate != null && dueDate.isBefore(DateTime.now())) return PayState.overdue;
   return paid > 0 ? PayState.partial : PayState.unpaid;
@@ -19,6 +22,7 @@ String payStateLabel(PayState s) => switch (s) {
       PayState.unpaid => 'غير مدفوعة',
       PayState.overdue => 'متأخرة',
       PayState.cancelled => 'ملغاة',
+      PayState.returned => 'مرتجعة بالكامل',
     };
 
 Widget payStatePill(PayState s) => switch (s) {
@@ -27,7 +31,9 @@ Widget payStatePill(PayState s) => switch (s) {
       PayState.unpaid => StatusPill(payStateLabel(s)),
       PayState.overdue => StatusPill.bad(payStateLabel(s)),
       PayState.cancelled => StatusPill.bad(payStateLabel(s)),
+      PayState.returned => StatusPill(payStateLabel(s)),
     };
+
 
 /// A figure in the strip above a list.
 class SummaryItem {

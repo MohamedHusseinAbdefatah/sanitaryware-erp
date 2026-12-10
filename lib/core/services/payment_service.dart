@@ -290,7 +290,7 @@ class PaymentService {
       if (inv.status != DocStatus.active) throw ValidationException('الفاتورة ملغاة');
       total = inv.total;
     }
-    return total - await BalanceService(db).paidOnInvoice(refType, invoiceId);
+    return total - await BalanceService(db).settledOnInvoice(refType, invoiceId);
   }
 
   /// Closes a small remainder on an invoice as a settlement discount (not
@@ -629,7 +629,7 @@ class PaymentService {
     final balances = BalanceService(db);
     final result = <(int, String, DateTime, int)>[];
     for (final (id, number, date, total) in invoices) {
-      final remaining = total - await balances.paidOnInvoice(refType, id);
+      final remaining = total - await balances.settledOnInvoice(refType, id);
       if (remaining > 0) result.add((id, number, date, remaining));
     }
     return result;

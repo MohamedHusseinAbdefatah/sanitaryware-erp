@@ -152,12 +152,21 @@ class DuplicateSupplierInvoiceException extends ValidationException {
 const purchaseCostsCategoryName = 'نقل وتحميل مشتريات';
 
 class PurchaseInvoiceRow {
-  const PurchaseInvoiceRow(this.invoice, this.supplierName, this.paid, {this.pendingQty = 0, this.invoicedQty = 0});
+  const PurchaseInvoiceRow(this.invoice, this.supplierName, this.paid,
+      {this.pendingQty = 0, this.invoicedQty = 0, this.returned = 0, this.refunded = 0});
   final PurchaseInvoice invoice;
   final String supplierName;
 
   /// Everything paid against it so far (counted payments).
   final int paid;
+
+  /// The value of its active purchase returns, and what the supplier paid back.
+  final int returned;
+  final int refunded;
+
+  /// Paid, returned (less refunded): what no longer remains on it.
+  int get settled => paid + returned - refunded;
+  int get remaining => invoice.status == DocStatus.cancelled ? 0 : invoice.total - settled;
 
   /// Thousandths not received yet (still "في الطريق"), and all it invoiced.
   final int pendingQty;
@@ -627,6 +636,8 @@ class PurchaseService {
                        WHERE p.invoice_ref_type = '${RefType.purchaseInvoice}' AND p.invoice_ref_id = pi.id
                          AND ${BalanceService.countedPayment('p')}), 0) + pi.advance_used AS paid,
              $_pendingSql AS pending_qty,
+             ${BalanceService.returnedSql('purchase', 'pi')} AS returned,
+             ${BalanceService.refundedSql('purchase', 'pi')} AS refunded,
              COALESCE((SELECT SUM(it.qty) FROM purchase_invoice_items it WHERE it.invoice_id = pi.id), 0) AS invoiced_qty
       FROM purchase_invoices pi
       JOIN suppliers su ON su.id = pi.supplier_id
@@ -634,7 +645,7 @@ class PurchaseService {
       ORDER BY pi.id DESC
       ''',
       variables: [Variable.withBool(pending), ...dateRangeVariables(from, to)],
-      readsFrom: {db.purchaseInvoices, db.suppliers, db.payments, db.cheques, db.costLayers, db.purchaseInvoiceItems},
+      readsFrom: {db.purchaseInvoices, db.suppliers, db.payments, db.cheques, db.costLayers, db.purchaseInvoiceItems, db.returns},
     ).watch().map((rows) => [
           for (final r in rows)
             PurchaseInvoiceRow(
@@ -643,6 +654,9 @@ class PurchaseService {
               r.read<int>('paid'),
               pendingQty: r.read<int>('pending_qty'),
               invoicedQty: r.read<int>('invoiced_qty'),
+              returned: r.read<int>('returned'),
+              refunded: r.read<int>('refunded'),
+
             ),
         ]);
   }
@@ -834,7 +848,8 @@ class PurchaseService {
       SELECT pi.*, su.name AS supplier_name,
              COALESCE((SELECT SUM(p.amount) FROM payments p
                        WHERE p.invoice_ref_type = '${RefType.purchaseInvoice}' AND p.invoice_ref_id = pi.id
-                         AND ${BalanceService.countedPayment('p')}), 0) + pi.advance_used AS paid
+                         AND ${BalanceService.countedPayment('p')}), 0) + pi.advance_used
+               + ${BalanceService.returnedSql('purchase', 'pi')} - ${BalanceService.refundedSql('purchase', 'pi')} AS paid
       FROM purchase_invoices pi
       JOIN suppliers su ON su.id = pi.supplier_id
       WHERE pi.status = '${DocStatus.active}' AND pi.due_date IS NOT NULL AND pi.due_date < ?

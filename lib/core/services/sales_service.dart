@@ -178,7 +178,7 @@ class ApprovalRequiredException extends ValidationException {
 }
 
 class SalesInvoiceRow {
-  const SalesInvoiceRow(this.invoice, this.customerName, this.paid);
+  const SalesInvoiceRow(this.invoice, this.customerName, this.paid, {this.returned = 0, this.refunded = 0});
   final SalesInvoice invoice;
 
   /// Null for a cash sale.
@@ -186,6 +186,14 @@ class SalesInvoiceRow {
 
   /// Everything paid against it so far (counted payments).
   final int paid;
+
+  /// The value of its active returns, and the cash paid back for them.
+  final int returned;
+  final int refunded;
+
+  /// Paid, returned (less refunded): what no longer remains on it.
+  int get settled => paid + returned - refunded;
+  int get remaining => invoice.status == DocStatus.cancelled ? 0 : invoice.total - settled;
 }
 
 class SalesInvoiceLine {
@@ -207,6 +215,8 @@ class SalesInvoiceDetail {
     required this.paid,
     this.customerBalance,
     this.createdByName,
+    this.returned = 0,
+    this.refunded = 0,
   });
 
   final SalesInvoice invoice;
@@ -215,6 +225,11 @@ class SalesInvoiceDetail {
 
   /// Everything paid against it so far (counted payments).
   final int paid;
+
+  /// Its active returns and the cash paid back for them.
+  final int returned;
+  final int refunded;
+  int get remaining => invoice.total - (paid + returned - refunded);
 
   /// The customer's whole balance today (all documents), if any customer.
   final int? customerBalance;
@@ -791,14 +806,16 @@ class SalesService {
       SELECT s.*, c.name AS customer_name,
              COALESCE((SELECT SUM(p.amount) FROM payments p
                        WHERE p.invoice_ref_type = '${RefType.salesInvoice}' AND p.invoice_ref_id = s.id
-                         AND ${BalanceService.countedPayment('p')}), 0) AS paid
+                         AND ${BalanceService.countedPayment('p')}), 0) AS paid,
+             ${BalanceService.returnedSql('sale', 's')} AS returned,
+             ${BalanceService.refundedSql('sale', 's')} AS refunded
       FROM sales_invoices s
       LEFT JOIN customers c ON c.id = s.customer_id
       WHERE (? IS NULL OR s.date >= ?) AND (? IS NULL OR s.date < ?)
       ORDER BY s.id DESC
       ''',
           variables: [Variable.withBool(pending), ...dateRangeVariables(from, to)],
-          readsFrom: {db.salesInvoices, db.customers, db.payments, db.cheques},
+          readsFrom: {db.salesInvoices, db.customers, db.payments, db.cheques, db.returns},
         )
         .watch()
         .map(
@@ -808,7 +825,10 @@ class SalesService {
                 db.salesInvoices.map(r.data),
                 r.readNullable<String>('customer_name'),
                 r.read<int>('paid'),
+                returned: r.read<int>('returned'),
+                refunded: r.read<int>('refunded'),
               ),
+
           ],
         );
   }
@@ -836,6 +856,9 @@ class SalesService {
       paid: await balances.paidOnInvoice(RefType.salesInvoice, invoiceId),
       customerBalance: customer == null ? null : await balances.customerBalance(customer.id),
       createdByName: createdBy?.fullName,
+      returned: (await balances.returnedOnInvoice(RefType.salesInvoice, invoiceId)).$1,
+      refunded: (await balances.returnedOnInvoice(RefType.salesInvoice, invoiceId)).$2,
+
       lines: [
         for (final r in rows)
           SalesInvoiceLine(

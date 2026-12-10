@@ -276,7 +276,15 @@ final _content = <_B>[
     'Reasons are optional, except to reopen a closed period, for a bounced cheque, rejected goods and stock adjustments.',
     'Purchase lines can be received into different places, and a line split between the showroom and the warehouse.',
   ]),
+  const _H('Returns on invoices, deleting cancelled invoices (2.9.1)', level: 2),
+  const _L([
+    'An invoice\'s remaining is its total less what was paid and what was returned (plus cash refunded); lists show a '
+        'returns column and a "fully returned" status, and the invoice page and print list its returns.',
+    'A cancelled invoice can be deleted for good by the owner, one or all at once; one from an order, with a return, '
+        'or whose goods were sold before cancelling stays on record. Stock, balances and books do not change.',
+  ]),
   const _H('Special orders, late receipts, rounding (2.9)', level: 2),
+
   const _L([
     'Special orders: a product the shop does not stock is made from the quotation with its supplier, cost and profit; '
         'once confirmed it is listed to buy, and delivering sends it from the supplier straight to the customer.',

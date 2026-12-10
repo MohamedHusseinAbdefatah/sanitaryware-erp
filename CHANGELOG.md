@@ -2,7 +2,29 @@
 
 Versions follow `version:` in `pubspec.yaml` and `lib/core/version.dart`.
 
+## 2.9.1
+
+The client's notes on 2.9.0. No database change.
+
+- Returns show on the invoice: an invoice with a return no longer looks
+  unpaid for what came back. Its remaining is the total less what was paid
+  and what was returned (plus any cash refunded for it). The sale and
+  purchase lists get a «مرتجع» column, «مرتجعة بالكامل» status and filter,
+  and the totals at the top count returns. The invoice page lists its
+  returns (number, date, value) with "مرتجع" and "الصافي بعد المرتجع", and
+  the printed invoice shows them too. A payment can no longer be taken for
+  what was returned. The supplier's page and the purchases due list count
+  purchase returns the same way.
+- Deleting a cancelled invoice: «حذف نهائي» on a cancelled sale or purchase
+  invoice (owner), and «حذف الملغاة» in each list for all of them at once.
+  It goes from every list for good; stock, balances and the books do not
+  change (it was cancelled). An invoice that came from an order, had a
+  return, or whose goods were sold before it was cancelled stays on record.
+  A cancelled sale takes its cancelled direct-supply invoice with it. The
+  audit log keeps the number, the value and who deleted it.
+
 ## 2.9.0
+
 
 The client's notes after 2.8.0. Database schema 21 (adds a special-order
 flag on products and a direct supplier and cost on sales order lines; the

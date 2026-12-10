@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../core/auth/auth_service.dart';
+import '../../core/auth/session.dart';
 import '../../core/dates.dart';
 import '../../core/l10n/strings.dart';
 import '../../core/money.dart';
@@ -12,6 +14,7 @@ import '../../core/services/purchase_service.dart';
 import '../../core/theme.dart';
 import '../../core/widgets/data_list.dart';
 import '../../core/widgets/list_kit.dart';
+import '../shared/delete_cancelled.dart';
 
 enum _Range { month, quarter, all }
 
@@ -41,6 +44,16 @@ class _PurchaseListScreenState extends ConsumerState<PurchaseListScreen> {
           subtitle: 'فواتير الشراء من الموردين، وما دُفع منها وما بقي',
           actions: [
             SearchBox(hint: Strings.searchPurchases, onChanged: (v) => setState(() => _search = v)),
+            if (ref.watch(currentUserProvider)?.isAdmin ?? false)
+              Tooltip(
+                message: 'يحذف الفواتير الملغاة من القائمة نهائياً (المرتبطة بمرتجع أو أمر تبقى)',
+                child: OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(foregroundColor: AppColors.bad),
+                  onPressed: () => deleteAllCancelled(context, ref, refType: RefType.purchaseInvoice),
+                  icon: const Icon(Icons.delete_sweep_outlined),
+                  label: const Text('حذف الملغاة'),
+                ),
+              ),
             SegmentedButton<_Range>(
               segments: const [
                 ButtonSegment(value: _Range.month, label: Text(Strings.thisMonth)),
@@ -68,7 +81,11 @@ class _PurchaseListScreenState extends ConsumerState<PurchaseListScreen> {
             error: (e, _) => Center(child: Text('$e')),
             data: (all) {
               PayState stateOf(PurchaseInvoiceRow r) => payStateOf(
-                  total: r.invoice.total, paid: r.paid, status: r.invoice.status, dueDate: r.invoice.dueDate);
+                  total: r.invoice.total,
+                  paid: r.settled,
+                  status: r.invoice.status,
+                  dueDate: r.invoice.dueDate,
+                  returned: r.returned);
               final searched = all
                   .where((r) =>
                       matchesSearch(_search, [r.invoice.number, r.invoice.supplierInvoiceNo, r.supplierName]))
@@ -80,7 +97,8 @@ class _PurchaseListScreenState extends ConsumerState<PurchaseListScreen> {
               final paid = active.fold(0, (s, r) => s + r.paid);
               final overdue = active
                   .where((r) => stateOf(r) == PayState.overdue)
-                  .fold(0, (s, r) => s + r.invoice.total - r.paid);
+                  .fold(0, (s, r) => s + r.remaining);
+              final left = active.fold(0, (s, r) => s + r.remaining);
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -88,8 +106,8 @@ class _PurchaseListScreenState extends ConsumerState<PurchaseListScreen> {
                     SummaryItem('إجمالي المشتريات', formatMoney(total), icon: Icons.shopping_cart_outlined),
                     SummaryItem('عدد الفواتير', '${active.length}', icon: Icons.receipt_long_outlined),
                     SummaryItem('المدفوع', formatMoney(paid), icon: Icons.payments_outlined, tone: AppColors.good),
-                    SummaryItem('المتبقي للموردين', formatMoney(total - paid),
-                        icon: Icons.pending_actions_outlined, tone: total > paid ? AppColors.warn : null),
+                    SummaryItem('المتبقي للموردين', formatMoney(left),
+                        icon: Icons.pending_actions_outlined, tone: left > 0 ? AppColors.warn : null),
                     SummaryItem('متأخر السداد', formatMoney(overdue),
                         icon: Icons.alarm_outlined, tone: overdue > 0 ? AppColors.bad : null),
                   ]),
@@ -102,6 +120,7 @@ class _PurchaseListScreenState extends ConsumerState<PurchaseListScreen> {
                       (PayState.unpaid, payStateLabel(PayState.unpaid), count(PayState.unpaid)),
                       (PayState.partial, payStateLabel(PayState.partial), count(PayState.partial)),
                       (PayState.paid, payStateLabel(PayState.paid), count(PayState.paid)),
+                      (PayState.returned, payStateLabel(PayState.returned), count(PayState.returned)),
                       (PayState.cancelled, payStateLabel(PayState.cancelled), count(PayState.cancelled)),
                     ],
                   ),
@@ -122,8 +141,12 @@ class _PurchaseListScreenState extends ConsumerState<PurchaseListScreen> {
                                   style: const TextStyle(color: AppColors.brand, fontWeight: FontWeight.w600)),
                             )),
                         DataListColumn(Strings.total, sortValue: (r) => r.invoice.total, flex: 2, numeric: true, (r) => Text(formatMoney(r.invoice.total))),
-                        DataListColumn(Strings.remaining, sortValue: (r) => r.invoice.status == DocStatus.cancelled ? 0 : r.invoice.total - r.paid, flex: 2, numeric: true, (r) {
-                          final left = r.invoice.status == DocStatus.cancelled ? 0 : r.invoice.total - r.paid;
+                        DataListColumn('مرتجع', sortValue: (r) => r.returned, flex: 2, numeric: true, (r) => Text(
+                            r.returned == 0 ? '' : formatMoney(r.returned),
+                            style: const TextStyle(color: AppColors.warn, fontWeight: FontWeight.w600))),
+                        DataListColumn(Strings.remaining, sortValue: (r) => r.remaining, flex: 2, numeric: true, (r) {
+                          final left = r.remaining;
+
                           return Text(formatMoney(left),
                               style: left > 0 ? const TextStyle(fontWeight: FontWeight.w700) : null);
                         }),

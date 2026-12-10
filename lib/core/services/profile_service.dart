@@ -205,7 +205,8 @@ class ProfileService {
       '''
       SELECT pi.*, COALESCE((SELECT SUM(p.amount) FROM payments p
                WHERE p.invoice_ref_type = '${RefType.purchaseInvoice}' AND p.invoice_ref_id = pi.id
-                 AND ${BalanceService.countedPayment('p')}), 0) + pi.advance_used AS paid
+                 AND ${BalanceService.countedPayment('p')}), 0) + pi.advance_used
+                 + ${BalanceService.returnedSql('purchase', 'pi')} - ${BalanceService.refundedSql('purchase', 'pi')} AS paid
       FROM purchase_invoices pi WHERE pi.supplier_id = ? AND ${PurchaseService.notReplaced('pi')}
       ORDER BY pi.date DESC, pi.id DESC
       ''',
@@ -258,7 +259,8 @@ class ProfileService {
       '''
       SELECT s.*, COALESCE((SELECT SUM(p.amount) FROM payments p
                WHERE p.invoice_ref_type = '${RefType.salesInvoice}' AND p.invoice_ref_id = s.id
-                 AND ${BalanceService.countedPayment('p')}), 0) AS paid
+                 AND ${BalanceService.countedPayment('p')}), 0)
+               + ${BalanceService.returnedSql('sale', 's')} - ${BalanceService.refundedSql('sale', 's')} AS paid
       FROM sales_invoices s WHERE s.customer_id = ?
       ORDER BY s.date DESC, s.id DESC
       ''',

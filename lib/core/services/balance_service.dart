@@ -129,7 +129,34 @@ class BalanceService {
 
   /// What has been paid against one invoice (counted payments linked to it,
   /// and for a purchase the part of a supplier advance it used).
+  /// SQL: the value of the active returns made on invoice [alias] (sale or
+  /// purchase [kind]), and the cash paid back on them.
+  static String returnedSql(String kind, String alias) =>
+      "COALESCE((SELECT SUM(r.total) FROM returns r WHERE r.kind = '$kind' "
+      "AND r.original_invoice_id = $alias.id AND r.status = 'active'), 0)";
+  static String refundedSql(String kind, String alias) =>
+      "COALESCE((SELECT SUM(r.refund_amount) FROM returns r WHERE r.kind = '$kind' "
+      "AND r.original_invoice_id = $alias.id AND r.status = 'active'), 0)";
+
+  /// What the active returns of an invoice took off it: (value, refunded).
+  Future<(int, int)> returnedOnInvoice(String refType, int invoiceId) async {
+    final kind = refType == RefType.salesInvoice ? 'sale' : 'purchase';
+    final rows = await (db.select(db.returns)
+          ..where((r) => r.kind.equals(kind) & r.originalInvoiceId.equals(invoiceId) & r.status.equals('active')))
+        .get();
+    return (rows.fold<int>(0, (s, r) => s + r.total), rows.fold<int>(0, (s, r) => s + r.refundAmount));
+  }
+
+  /// What settles an invoice so far: money and settlement paid on it, plus
+  /// the goods returned from it (less what was refunded for them). The
+  /// invoice is open for its total minus this.
+  Future<int> settledOnInvoice(String refType, int invoiceId) async {
+    final (returned, refunded) = await returnedOnInvoice(refType, invoiceId);
+    return await paidOnInvoice(refType, invoiceId) + returned - refunded;
+  }
+
   Future<int> paidOnInvoice(String refType, int invoiceId) async {
+
     final pending = await _countPending();
     final row = await db.customSelect(
       'SELECT COALESCE(SUM(p.amount), 0) AS paid FROM payments p '

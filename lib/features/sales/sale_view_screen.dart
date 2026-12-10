@@ -1,3 +1,4 @@
+import 'package:drift/drift.dart' show BooleanExpressionOperators;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -19,6 +20,7 @@ import '../payments/payment_dialog.dart';
 import '../payments/payments_screen.dart';
 import '../../core/widgets/feedback.dart';
 import '../payments/settle_dialog.dart';
+import '../shared/delete_cancelled.dart';
 
 /// A posted invoice, read-only. Posted invoices are never edited: the admin
 /// cancels and the invoice is entered again.
@@ -34,10 +36,20 @@ class SaleViewScreen extends ConsumerStatefulWidget {
 class _SaleViewScreenState extends ConsumerState<SaleViewScreen> {
   late Future<(SalesInvoiceDetail, List<Payment>)> _detail = _load();
 
-  Future<(SalesInvoiceDetail, List<Payment>)> _load() async => (
-        await ref.read(salesServiceProvider).detail(widget.invoiceId),
-        await ref.read(paymentServiceProvider).onInvoice(RefType.salesInvoice, widget.invoiceId),
-      );
+  /// The active returns made on this invoice.
+  List<ReturnDoc> _returns = const [];
+
+  Future<(SalesInvoiceDetail, List<Payment>)> _load() async {
+    final db = ref.read(databaseProvider);
+    _returns = await (db.select(db.returns)
+          ..where((r) =>
+              r.kind.equals('sale') & r.originalInvoiceId.equals(widget.invoiceId) & r.status.equals('active')))
+        .get();
+    return (
+      await ref.read(salesServiceProvider).detail(widget.invoiceId),
+      await ref.read(paymentServiceProvider).onInvoice(RefType.salesInvoice, widget.invoiceId),
+    );
+  }
 
   Future<void> _cancel(SalesInvoiceDetail d) async {
     final reason = await askReason(context, title: '${Strings.cancelInvoice} ${d.invoice.number}');
@@ -83,7 +95,9 @@ class _SaleViewScreenState extends ConsumerState<SaleViewScreen> {
         final (d, payments) = data;
         final inv = d.invoice;
         final cancelled = inv.status == DocStatus.cancelled;
-        final remaining = inv.total - d.paid;
+        final returned = _returns.fold<int>(0, (s, r) => s + r.total);
+        final refunded = _returns.fold<int>(0, (s, r) => s + r.refundAmount);
+        final remaining = inv.total - (d.paid + returned - refunded);
         return DocumentView(
           backLabel: Strings.sales,
           backPath: '/sales',
@@ -98,6 +112,11 @@ class _SaleViewScreenState extends ConsumerState<SaleViewScreen> {
           partyDetail: d.customer?.phone,
           facts: [
             (Strings.date, formatDateTime(inv.date)),
+            if (_returns.isNotEmpty)
+              (
+                'مرتجعات على الفاتورة',
+                _returns.map((r) => '${r.number} (${formatDate(r.date)}): ${formatMoney(r.total)}').join(' · ')
+              ),
             if (inv.dueDate != null) ('يستحق الباقي', formatDate(inv.dueDate!)),
             if (d.createdByName != null) (Strings.createdBy, d.createdByName!),
             if (inv.deliveryMethod != null)
@@ -143,24 +162,28 @@ class _SaleViewScreenState extends ConsumerState<SaleViewScreen> {
             if (inv.discount != 0) (Strings.invoiceDiscount, inv.discount, false),
             if (inv.deliveryFee != 0) ('رسوم التوصيل', inv.deliveryFee, false),
             (Strings.total, inv.total, true),
+            if (returned > 0) ('مرتجع', returned, false),
+            if (returned > 0) ('الصافي بعد المرتجع', inv.total - returned, true),
             (Strings.paid, d.paid, false),
+            if (refunded > 0) ('رُدّ للعميل عن المرتجع', refunded, false),
             (Strings.remaining, cancelled ? 0 : remaining, true),
             if (d.customerBalance != null) (Strings.customerBalanceNow, d.customerBalance!, false),
           ],
           notes: inv.notes,
           payments: [for (final p in payments) PaymentLine.of(p, paymentMethodLabel(p.method))],
           actions: [
-                if (!cancelled && d.customer != null && inv.total > d.paid)
+                if (!cancelled && d.customer != null && remaining > 0)
                   OutlinedButton.icon(
                     onPressed: () => _receive(d),
                     icon: const Icon(Icons.payments_outlined),
                     label: const Text(Strings.receivePayment),
                   ),
-                if (!cancelled && d.customer != null && inv.total > d.paid)
+                if (!cancelled && d.customer != null && remaining > 0)
                   OutlinedButton.icon(
                     onPressed: () async {
                       final ok = await showSettleDialog(context, ref,
-                          refType: RefType.salesInvoice, invoiceId: inv.id, remaining: inv.total - d.paid);
+                          refType: RefType.salesInvoice, invoiceId: inv.id, remaining: remaining);
+
                       if (ok && mounted) setState(() => _detail = _load());
                     },
                     icon: const Icon(Icons.price_check),
@@ -201,9 +224,21 @@ class _SaleViewScreenState extends ConsumerState<SaleViewScreen> {
                     icon: const Icon(Icons.assignment_return_outlined),
                     label: const Text(Strings.saleReturn),
                   ),
+                if (cancelled && (ref.watch(currentUserProvider)?.isAdmin ?? false))
+                  FilledButton.icon(
+                    style: FilledButton.styleFrom(backgroundColor: AppColors.bad),
+                    onPressed: () async {
+                      final ok = await deleteCancelledInvoice(context, ref,
+                          refType: RefType.salesInvoice, invoiceId: inv.id, number: inv.number);
+                      if (ok && context.mounted) context.go('/sales');
+                    },
+                    icon: const Icon(Icons.delete_forever_outlined),
+                    label: const Text('حذف نهائي'),
+                  ),
                 if (isAdmin && !cancelled)
                   OutlinedButton.icon(
                     onPressed: () => _cancel(d),
+
                     icon: const Icon(Icons.block),
                     label: const Text(Strings.cancelInvoice),
                     style: OutlinedButton.styleFrom(foregroundColor: theme.colorScheme.error),

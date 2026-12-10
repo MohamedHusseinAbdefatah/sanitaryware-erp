@@ -164,9 +164,12 @@ Future<Uint8List> salesInvoicePdf(SalesInvoiceDetail d, PrintCompany company, Pd
         if (lineDiscounts == 0 && inv.discount == 0) ('المجموع', inv.subtotal, false),
         if (inv.deliveryFee != 0) ('رسوم التوصيل', inv.deliveryFee, false),
         ('الإجمالي', inv.total, true),
+        if (d.returned > 0) ('مرتجع', d.returned, false),
         ('المدفوع', d.paid, false),
-        ('المتبقي', inv.total - d.paid, true),
+        if (d.refunded > 0) ('رُدّ عن المرتجع', d.refunded, false),
+        ('المتبقي', d.remaining, true),
         if (d.customerBalance != null) ('رصيد العميل الحالي', d.customerBalance!, true),
+
       ]),
       if (inv.notes != null) ...[pw.SizedBox(height: 8), pw.Text('ملاحظات: ${inv.notes}')],
       pw.SizedBox(height: 30),

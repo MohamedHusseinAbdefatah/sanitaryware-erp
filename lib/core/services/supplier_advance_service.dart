@@ -175,7 +175,7 @@ class SupplierAdvanceService {
       if (inv == null) throw ValidationException('فاتورة الشراء غير موجودة');
       if (inv.status != DocStatus.active) throw ValidationException('الفاتورة ${inv.number} ملغاة');
       await refuseLocked(db, inv.date);
-      final left = inv.total - await BalanceService(db).paidOnInvoice(RefType.purchaseInvoice, invoiceId);
+      final left = inv.total - await BalanceService(db).settledOnInvoice(RefType.purchaseInvoice, invoiceId);
       if (amount > left) {
         throw ValidationException('المبلغ أكبر من المتبقي على الفاتورة ${inv.number} (${formatMoney(left)})');
       }

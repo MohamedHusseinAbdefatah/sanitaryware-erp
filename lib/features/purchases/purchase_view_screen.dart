@@ -1,3 +1,4 @@
+import 'package:drift/drift.dart' show BooleanExpressionOperators;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -22,6 +23,7 @@ import '../../core/widgets/feedback.dart';
 import '../payments/payment_dialog.dart';
 import '../payments/payments_screen.dart';
 import '../payments/settle_dialog.dart';
+import '../shared/delete_cancelled.dart';
 
 /// "20%" or "20% + 2%".
 String _pct(int base, int extra) {
@@ -45,9 +47,17 @@ class _PurchaseViewScreenState extends ConsumerState<PurchaseViewScreen> {
 
   List<PendingReceipt> _receipts = const [];
 
+  /// The active purchase returns made on this invoice.
+  List<ReturnDoc> _returns = const [];
+
   Future<(PurchaseInvoiceDetail, List<Payment>, List<AllocationRow>, AdvanceBalance)> _load() async {
     final d = await ref.read(purchaseServiceProvider).detail(widget.invoiceId);
     _receipts = await ref.read(purchaseServiceProvider).receipts(widget.invoiceId);
+    final db = ref.read(databaseProvider);
+    _returns = await (db.select(db.returns)
+          ..where((r) =>
+              r.kind.equals('purchase') & r.originalInvoiceId.equals(widget.invoiceId) & r.status.equals('active')))
+        .get();
     final advances = ref.read(supplierAdvanceServiceProvider);
     return (
       d,
@@ -207,7 +217,9 @@ class _PurchaseViewScreenState extends ConsumerState<PurchaseViewScreen> {
         final activeAllocations = allocations.where((a) => a.active).toList();
         final inv = d.invoice;
         final cancelled = inv.status == DocStatus.cancelled;
-        final remaining = inv.total - d.paid;
+        final returned = _returns.fold<int>(0, (s, r) => s + r.total);
+        final refunded = _returns.fold<int>(0, (s, r) => s + r.refundAmount);
+        final remaining = inv.total - (d.paid + returned - refunded);
         final overdue = !cancelled && remaining > 0 && inv.dueDate != null && inv.dueDate!.isBefore(DateTime.now());
         return DocumentView(
           backLabel: Strings.purchases,
@@ -235,7 +247,13 @@ class _PurchaseViewScreenState extends ConsumerState<PurchaseViewScreen> {
             (Strings.date, formatDateTime(inv.date)),
             if (inv.supplierInvoiceNo != null) (Strings.supplierInvoiceNo, inv.supplierInvoiceNo!),
             if (inv.dueDate != null) ('يستحق الباقي', formatDate(inv.dueDate!)),
+            if (_returns.isNotEmpty)
+              (
+                'مرتجعات على الفاتورة',
+                _returns.map((r) => '${r.number} (${formatDate(r.date)}): ${formatMoney(r.total)}').join(' · ')
+              ),
             if (_receipts.any((r) => r.pending > 0))
+
               (
                 'لم يُستلم بعد',
                 _receipts
@@ -301,7 +319,10 @@ class _PurchaseViewScreenState extends ConsumerState<PurchaseViewScreen> {
                   inv.extraCosts, false),
             (Strings.total, inv.total, true),
             if (inv.advanceUsed != 0) ('منها من الدفعات المقدمة', inv.advanceUsed, false),
+            if (returned > 0) ('مرتجع للمورد', returned, false),
+            if (returned > 0) ('الصافي بعد المرتجع', inv.total - returned, true),
             (Strings.paid, d.paid, false),
+            if (refunded > 0) ('رده المورد عن المرتجع', refunded, false),
             (Strings.remaining, cancelled ? 0 : remaining, true),
           ],
           notes: inv.notes,
@@ -364,9 +385,21 @@ class _PurchaseViewScreenState extends ConsumerState<PurchaseViewScreen> {
               icon: const Icon(Icons.send_outlined, color: Color(0xFF25D366)),
               label: const Text('واتساب'),
             ),
+            if (cancelled && owner && !inv.isDirect)
+              FilledButton.icon(
+                style: FilledButton.styleFrom(backgroundColor: AppColors.bad),
+                onPressed: () async {
+                  final ok = await deleteCancelledInvoice(context, ref,
+                      refType: RefType.purchaseInvoice, invoiceId: inv.id, number: inv.number);
+                  if (ok && context.mounted) context.go('/purchases');
+                },
+                icon: const Icon(Icons.delete_forever_outlined),
+                label: const Text('حذف نهائي'),
+              ),
             if (!cancelled)
               OutlinedButton.icon(
                 onPressed: () => _cancel(d),
+
                 icon: const Icon(Icons.block),
                 label: const Text(Strings.cancelInvoice),
                 style: OutlinedButton.styleFrom(foregroundColor: theme.colorScheme.error),
