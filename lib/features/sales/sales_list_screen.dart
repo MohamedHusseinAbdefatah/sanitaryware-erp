@@ -86,7 +86,7 @@ class _SalesListScreenState extends ConsumerState<SalesListScreen> {
             error: (e, _) => Center(child: Text('$e')),
             data: (all) {
               PayState stateOf(SalesInvoiceRow r) =>
-                  payStateOf(total: r.invoice.total, paid: r.settled, status: r.invoice.status, returned: r.returned);
+                  payStateOf(total: r.invoice.total, paid: r.settled, status: r.invoice.status);
               final searched =
                   all.where((r) => matchesSearch(_search, [r.invoice.number, r.customerName])).toList();
               final active = searched.where((r) => r.invoice.status == DocStatus.active).toList();
@@ -94,7 +94,6 @@ class _SalesListScreenState extends ConsumerState<SalesListScreen> {
               final shown = _state == null ? searched : searched.where((r) => stateOf(r) == _state).toList();
               final total = active.fold(0, (s, r) => s + r.invoice.total);
               final paid = active.fold(0, (s, r) => s + r.paid);
-              final returned = active.fold(0, (s, r) => s + r.returned);
               final left = active.fold(0, (s, r) => s + r.remaining);
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -103,8 +102,6 @@ class _SalesListScreenState extends ConsumerState<SalesListScreen> {
                     SummaryItem(Strings.totalSales, formatMoney(total), icon: Icons.point_of_sale),
                     SummaryItem('عدد الفواتير', '${active.length}', icon: Icons.receipt_long_outlined),
                     SummaryItem('المحصّل', formatMoney(paid), icon: Icons.payments_outlined, tone: AppColors.good),
-                    if (returned > 0)
-                      SummaryItem('المرتجعات', formatMoney(returned), icon: Icons.assignment_return_outlined),
                     SummaryItem('المتبقي على العملاء', formatMoney(left),
                         icon: Icons.pending_actions_outlined, tone: left > 0 ? AppColors.warn : null),
                     SummaryItem('متوسط الفاتورة', formatMoney(active.isEmpty ? 0 : total ~/ active.length),
@@ -118,7 +115,6 @@ class _SalesListScreenState extends ConsumerState<SalesListScreen> {
                       (PayState.paid, payStateLabel(PayState.paid), count(PayState.paid)),
                       (PayState.partial, payStateLabel(PayState.partial), count(PayState.partial)),
                       (PayState.unpaid, payStateLabel(PayState.unpaid), count(PayState.unpaid)),
-                      (PayState.returned, payStateLabel(PayState.returned), count(PayState.returned)),
                       (PayState.cancelled, payStateLabel(PayState.cancelled), count(PayState.cancelled)),
                     ],
                   ),
@@ -128,6 +124,15 @@ class _SalesListScreenState extends ConsumerState<SalesListScreen> {
                       emptyText: Strings.noInvoices,
                       onTap: (r) => context.go('/sales/${r.invoice.id}'),
                       rowColor: (r) => r.invoice.status == DocStatus.cancelled ? AppColors.canvas : null,
+                      trailing: (r) => r.invoice.status == DocStatus.cancelled &&
+                              (ref.watch(currentUserProvider)?.isAdmin ?? false)
+                          ? IconButton(
+                              tooltip: 'حذف نهائي',
+                              icon: const Icon(Icons.delete_forever_outlined, color: AppColors.bad),
+                              onPressed: () => deleteCancelledInvoice(context, ref,
+                                  refType: RefType.salesInvoice, invoiceId: r.invoice.id, number: r.invoice.number),
+                            )
+                          : const SizedBox.shrink(),
                       columns: [
                         DataListColumn(Strings.invoiceNo, sortValue: (r) => r.invoice.number, flex: 2, (r) => Text(r.invoice.number,
                             style: const TextStyle(fontWeight: FontWeight.w700))),
@@ -141,9 +146,6 @@ class _SalesListScreenState extends ConsumerState<SalesListScreen> {
                               )),
                         DataListColumn(Strings.total, sortValue: (r) => r.invoice.total, flex: 2, numeric: true, (r) => Text(formatMoney(r.invoice.total))),
                         DataListColumn(Strings.paid, sortValue: (r) => r.paid, flex: 2, numeric: true, (r) => Text(formatMoney(r.paid))),
-                        DataListColumn('مرتجع', sortValue: (r) => r.returned, flex: 2, numeric: true, (r) => Text(
-                            r.returned == 0 ? '' : formatMoney(r.returned),
-                            style: const TextStyle(color: AppColors.warn, fontWeight: FontWeight.w600))),
                         DataListColumn(Strings.remaining, sortValue: (r) => r.remaining, flex: 2, numeric: true, (r) {
                           final left = r.remaining;
 

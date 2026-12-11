@@ -259,11 +259,13 @@ class ExpensePlanService {
     return db.transaction(() async {
       _check(user);
       final expenses = ExpenseService(db);
+      // One entry time for the whole import, so it can be taken back as one.
+      final batchAt = DateTime.now();
       var n = 0;
       for (final r in rows.where((r) => r.ok)) {
         final cats = {for (final c in await db.select(db.expenseCategories).get()) foldForSearch(c.nameAr): c.id};
         final catId = cats[foldForSearch(r.category)] ?? await expenses.saveCategory(name: r.category);
-        await expenses.add(
+        final added = await expenses.add(
           ExpenseInput(
             categoryId: catId,
             amount: r.amount!,
@@ -273,6 +275,8 @@ class ExpensePlanService {
           ),
           user: user,
         );
+        await (db.update(db.expenses)..where((t) => t.id.equals(added.id)))
+            .write(ExpensesCompanion(createdAt: Value(batchAt)));
         n++;
       }
       await AuditService(db).log(

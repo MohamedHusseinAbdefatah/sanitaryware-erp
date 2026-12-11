@@ -40,6 +40,29 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
     ref.read(expenseServiceProvider).seedDefaultCategories();
   }
 
+  /// Deletes one expense for good (entered by mistake).
+  Future<void> _delete(ExpenseRow row) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('حذف المصروف'),
+        content: Text('حذف «${row.categoryName}» بقيمة ${formatMoney(row.expense.amount)} '
+            'بتاريخ ${formatDate(row.expense.date)} نهائياً؟ يختفي من المصروفات والتقارير والحسابات.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('إلغاء')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: AppColors.bad),
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('حذف نهائي'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    await runGuarded(
+        context, () => ref.read(expenseServiceProvider).deleteMany([row.expense.id], user: ref.read(currentUserProvider)!));
+  }
+
   Future<void> _cancel(ExpenseRow row) async {
     final reason = await askReason(context, title: Strings.cancelExpense);
     if (reason == null || !mounted) return;
@@ -87,6 +110,12 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
               onPressed: () => showExpenseImport(context),
               icon: const Icon(Icons.upload_file_outlined),
               label: const Text('استيراد من Excel'),
+            ),
+            OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(foregroundColor: AppColors.bad),
+              onPressed: () => showDialog<void>(context: context, builder: (_) => const _UndoImportDialog()),
+              icon: const Icon(Icons.undo),
+              label: const Text('تراجع عن استيراد'),
             ),
             OutlinedButton.icon(
               onPressed: () => showDialog<void>(context: context, builder: (_) => const _CategoriesDialog()),
@@ -160,6 +189,12 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
                               tooltip: Strings.cancelExpense,
                               icon: const Icon(Icons.block),
                               onPressed: () => _cancel(r),
+                            ),
+                          if (r.expense.purchaseInvoiceId == null)
+                            IconButton(
+                              tooltip: 'حذف نهائي',
+                              icon: const Icon(Icons.delete_outline, color: AppColors.bad),
+                              onPressed: () => _delete(r),
                             ),
                         ],
                       ),
@@ -480,3 +515,89 @@ final _expensesProvider = StreamProvider.autoDispose.family<List<ExpenseRow>, Da
 final _categoriesProvider = StreamProvider.autoDispose<List<ExpenseCategory>>(
   (ref) => ref.watch(expenseServiceProvider).watchCategories(),
 );
+
+/// Takes back a wrong Excel import (or any expenses entered together): each
+/// group with when it was entered, how many, the total and the days it
+/// covers. "حذف المجموعة" deletes them all for good.
+class _UndoImportDialog extends ConsumerStatefulWidget {
+  const _UndoImportDialog();
+
+  @override
+  ConsumerState<_UndoImportDialog> createState() => _UndoImportDialogState();
+}
+
+class _UndoImportDialogState extends ConsumerState<_UndoImportDialog> {
+  List<ExpenseBatch>? _batches;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final b = await ref.read(expenseServiceProvider).importBatches();
+    if (mounted) setState(() => _batches = b);
+  }
+
+  Future<void> _undo(ExpenseBatch b) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('حذف مجموعة مصروفات'),
+        content: Text('حذف ${b.count} مصروف بإجمالي ${formatMoney(b.total)} '
+            '(من ${formatDate(b.firstDay)} إلى ${formatDate(b.lastDay)}) نهائياً؟'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('إلغاء')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: AppColors.bad),
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('حذف المجموعة'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    final n = await runGuarded(
+        context, () => ref.read(expenseServiceProvider).deleteMany(b.ids, user: ref.read(currentUserProvider)!));
+    if (n != null && mounted) {
+      showToast(context, 'حُذف $n مصروف');
+      await _load();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final b = _batches;
+    return AlertDialog(
+      title: const Text('تراجع عن استيراد المصروفات'),
+      content: SizedBox(
+        width: 620,
+        height: 420,
+        child: b == null
+            ? const Center(child: CircularProgressIndicator())
+            : b.isEmpty
+                ? const Center(child: Text('لا توجد مجموعات مصروفات أُدخلت معاً'))
+                : ListView(children: [
+                    const Text('كل استيراد من Excel مجموعة واحدة. اختر المجموعة الخطأ واحذفها كلها مرة واحدة.',
+                        style: TextStyle(fontSize: 12, color: AppColors.muted)),
+                    const SizedBox(height: 8),
+                    for (final x in b)
+                      ListTile(
+                        leading: const Icon(Icons.table_view_outlined),
+                        title: Text('${x.count} مصروف · ${formatMoney(x.total)}'),
+                        subtitle: Text('أُدخلت ${formatDateTime(x.enteredAt)} · '
+                            'تواريخها من ${formatDate(x.firstDay)} إلى ${formatDate(x.lastDay)}'),
+                        trailing: OutlinedButton.icon(
+                          style: OutlinedButton.styleFrom(foregroundColor: AppColors.bad),
+                          onPressed: () => _undo(x),
+                          icon: const Icon(Icons.delete_outline),
+                          label: const Text('حذف المجموعة'),
+                        ),
+                      ),
+                  ]),
+      ),
+      actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text(Strings.close))],
+    );
+  }
+}

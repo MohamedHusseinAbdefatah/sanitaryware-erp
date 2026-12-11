@@ -112,11 +112,6 @@ class _SaleViewScreenState extends ConsumerState<SaleViewScreen> {
           partyDetail: d.customer?.phone,
           facts: [
             (Strings.date, formatDateTime(inv.date)),
-            if (_returns.isNotEmpty)
-              (
-                'مرتجعات على الفاتورة',
-                _returns.map((r) => '${r.number} (${formatDate(r.date)}): ${formatMoney(r.total)}').join(' · ')
-              ),
             if (inv.dueDate != null) ('يستحق الباقي', formatDate(inv.dueDate!)),
             if (d.createdByName != null) (Strings.createdBy, d.createdByName!),
             if (inv.deliveryMethod != null)
@@ -163,7 +158,6 @@ class _SaleViewScreenState extends ConsumerState<SaleViewScreen> {
             if (inv.deliveryFee != 0) ('رسوم التوصيل', inv.deliveryFee, false),
             (Strings.total, inv.total, true),
             if (returned > 0) ('مرتجع', returned, false),
-            if (returned > 0) ('الصافي بعد المرتجع', inv.total - returned, true),
             (Strings.paid, d.paid, false),
             if (refunded > 0) ('رُدّ للعميل عن المرتجع', refunded, false),
             (Strings.remaining, cancelled ? 0 : remaining, true),

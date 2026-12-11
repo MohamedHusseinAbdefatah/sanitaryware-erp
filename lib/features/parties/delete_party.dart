@@ -27,7 +27,7 @@ Future<bool> deleteParty(BuildContext context, WidgetRef ref,
     context: context,
     builder: (context) => AlertDialog(
       title: Text('حذف $what'),
-      content: Text('حذف "$name" نهائياً؟ ليس له أي تعاملات في البرنامج.'),
+      content: Text('حذف "$name" نهائياً؟ ليس له تعاملات سارية. المستندات الملغاة وعروض الأسعار والمسودات الخاصة به تُحذف معه.'),
       actions: [
         TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('إلغاء')),
         FilledButton.icon(

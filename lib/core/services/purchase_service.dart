@@ -8,6 +8,7 @@ import '../pricing_math.dart';
 import '../quantity.dart';
 import 'audit_service.dart';
 import 'balance_service.dart';
+import 'cancelled_invoice_service.dart';
 import 'doc_types.dart';
 import 'errors.dart';
 import 'fifo_service.dart';
@@ -603,6 +604,15 @@ class PurchaseService {
             PaymentsCompanion(invoiceRefId: Value(fresh.id), updatedAt: Value(DateTime.now())));
       }
       await cancel(invoiceId, reason: 'استُبدلت بالنسخة المصححة: ${reason.trim()}', user: user);
+      // One invoice only: the replaced copy goes for good. If its goods were
+      // sold before the correction it must stay (for the cost of those
+      // sales); it is then only kept off every list.
+      try {
+        await CancelledInvoiceService(db).deletePurchase(invoiceId, user: user);
+      } on ValidationException {
+        // Kept, hidden.
+      }
+
       await AuditService(db).log(
         action: AuditAction.correct,
         entity: 'purchase_invoice',

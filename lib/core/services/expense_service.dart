@@ -7,6 +7,7 @@ import '../search_text.dart';
 import 'audit_service.dart';
 import 'doc_types.dart';
 import 'errors.dart';
+import 'ledger_service.dart';
 import 'query_helpers.dart';
 
 class ExpenseInput {
@@ -172,6 +173,67 @@ class ExpenseService {
     });
   }
 
+  /// Deletes expenses for good (one entered by mistake, or a whole Excel
+  /// import): they leave every list, report and the books. Not an expense
+  /// that is part of a purchase invoice's cost. Returns how many went.
+  Future<int> deleteMany(List<int> ids, {required User user}) {
+    return db.transaction(() async {
+      if (!user.can(Perm.expenses)) throw ValidationException('حذف المصروفات لصلاحية المحاسبة');
+      var n = 0;
+      for (final id in ids) {
+        final e = await (db.select(db.expenses)..where((t) => t.id.equals(id))).getSingleOrNull();
+        if (e == null) continue;
+        if (e.purchaseInvoiceId != null) {
+          throw ValidationException('مصروف من فاتورة شراء (جزء من تكلفة البضاعة)؛ يُحذف مع الفاتورة');
+        }
+        await refuseSoftClosed(db, e.date, user.id);
+        await (db.delete(db.expenseAttachments)..where((t) => t.expenseId.equals(id))).go();
+        await (db.delete(db.expenses)..where((t) => t.id.equals(id))).go();
+        // Its entry is voided from nothing, then removed.
+        await LedgerService(db).sync('expense', id);
+        for (final j in await (db.select(db.journalEntries)
+              ..where((x) => x.refType.equals('expense') & x.refId.equals(id)))
+            .get()) {
+          await (db.delete(db.journalLines)..where((l) => l.entryId.equals(j.id))).go();
+          await (db.delete(db.journalEntries)..where((t) => t.id.equals(j.id))).go();
+        }
+        await (db.delete(db.ledgerQueue)..where((q) => q.refType.equals('expense') & q.refId.equals(id))).go();
+        n++;
+      }
+      await AuditService(db)
+          .log(action: AuditAction.delete, entity: 'expense', entityId: 0, userId: user.id, details: 'حذف $n مصروف');
+      return n;
+    });
+  }
+
+  /// Groups of expenses entered together (an Excel import, or several in
+  /// the same minute), newest first: when, how many, their total and the
+  /// days they cover, and their ids, so a wrong import can be taken back.
+  Future<List<ExpenseBatch>> importBatches() async {
+    final rows = await db.customSelect(
+      '''
+      SELECT e.created_at / 60 AS m, COUNT(*) AS n, SUM(e.amount) AS total,
+             MIN(e.date) AS first_day, MAX(e.date) AS last_day, MIN(e.created_at) AS at,
+             GROUP_CONCAT(e.id) AS ids
+      FROM expenses e WHERE e.purchase_invoice_id IS NULL
+      GROUP BY e.created_at / 60 HAVING COUNT(*) >= 2
+      ORDER BY m DESC
+      ''',
+      readsFrom: {db.expenses},
+    ).get();
+    return [
+      for (final r in rows)
+        ExpenseBatch(
+          enteredAt: DateTime.fromMillisecondsSinceEpoch(r.read<int>('at') * 1000),
+          count: r.read<int>('n'),
+          total: r.read<int>('total'),
+          firstDay: DateTime.fromMillisecondsSinceEpoch(r.read<int>('first_day') * 1000),
+          lastDay: DateTime.fromMillisecondsSinceEpoch(r.read<int>('last_day') * 1000),
+          ids: r.read<String>('ids').split(',').map(int.parse).toList(),
+        ),
+    ];
+  }
+
   /// Newest first, optionally one category, between two days (inclusive).
   Stream<List<ExpenseRow>> watchList({DateTime? from, DateTime? to, int? categoryId}) {
     return db.customSelect(
@@ -193,4 +255,22 @@ class ExpenseService {
           for (final r in rows) ExpenseRow(db.expenses.map(r.data), r.read<String>('category_name'), hasFile: r.read<bool>('has_file')),
         ]);
   }
+}
+
+/// Expenses entered together (see [ExpenseService.importBatches]).
+class ExpenseBatch {
+  const ExpenseBatch({
+    required this.enteredAt,
+    required this.count,
+    required this.total,
+    required this.firstDay,
+    required this.lastDay,
+    required this.ids,
+  });
+  final DateTime enteredAt;
+  final int count;
+  final int total;
+  final DateTime firstDay;
+  final DateTime lastDay;
+  final List<int> ids;
 }

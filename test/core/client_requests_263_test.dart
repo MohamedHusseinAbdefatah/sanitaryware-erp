@@ -2,7 +2,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:sanitaryware_erp/core/pricing_math.dart';
 import 'package:sanitaryware_erp/core/printing/whatsapp_share.dart';
 import 'package:sanitaryware_erp/core/quantity.dart';
-import 'package:sanitaryware_erp/core/services/doc_types.dart';
 import 'package:sanitaryware_erp/core/services/errors.dart';
 import 'package:sanitaryware_erp/core/services/profile_service.dart';
 import 'package:sanitaryware_erp/core/services/purchase_service.dart';
@@ -42,9 +41,8 @@ void main() {
       );
       expect(fixed.number, old.number, reason: 'one invoice, the same number');
       expect(fixed.id, isNot(old.id));
-      final copy = await (shop.db.select(shop.db.purchaseInvoices)..where((t) => t.id.equals(old.id))).getSingle();
-      expect(copy.status, DocStatus.cancelled);
-      expect(copy.number, contains(PurchaseService.replacedMark));
+      final copy = await (shop.db.select(shop.db.purchaseInvoices)..where((t) => t.id.equals(old.id))).getSingleOrNull();
+      expect(copy, isNull, reason: 'the replaced copy is gone for good');
 
       final list = await purchases.watchList().first;
       expect(list.map((r) => r.invoice.id), [fixed.id], reason: 'only the corrected one is listed');

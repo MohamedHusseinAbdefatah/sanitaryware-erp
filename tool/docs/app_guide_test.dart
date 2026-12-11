@@ -276,6 +276,14 @@ final _content = <_B>[
     'Reasons are optional, except to reopen a closed period, for a bounced cheque, rejected goods and stock adjustments.',
     'Purchase lines can be received into different places, and a line split between the showroom and the warehouse.',
   ]),
+  const _H('Simpler housekeeping (2.9.2)', level: 2),
+  const _L([
+    'A corrected purchase invoice leaves one invoice: the replaced copy is deleted unless its goods were sold first.',
+    'Cancelled invoices have a delete icon in the lists; expenses can be deleted one by one or a whole Excel import at '
+        'once; a customer or supplier with only cancelled documents, quotations or drafts can be deleted with them.',
+    'Returns stay in Returns: the invoice lists show no returns column or status.',
+    'The buying policy is set on each price list: its suppliers and their discounts.',
+  ]),
   const _H('Returns on invoices, deleting cancelled invoices (2.9.1)', level: 2),
   const _L([
     'An invoice\'s remaining is its total less what was paid and what was returned (plus cash refunded); lists show a '

@@ -247,11 +247,6 @@ class _PurchaseViewScreenState extends ConsumerState<PurchaseViewScreen> {
             (Strings.date, formatDateTime(inv.date)),
             if (inv.supplierInvoiceNo != null) (Strings.supplierInvoiceNo, inv.supplierInvoiceNo!),
             if (inv.dueDate != null) ('يستحق الباقي', formatDate(inv.dueDate!)),
-            if (_returns.isNotEmpty)
-              (
-                'مرتجعات على الفاتورة',
-                _returns.map((r) => '${r.number} (${formatDate(r.date)}): ${formatMoney(r.total)}').join(' · ')
-              ),
             if (_receipts.any((r) => r.pending > 0))
 
               (
@@ -320,7 +315,6 @@ class _PurchaseViewScreenState extends ConsumerState<PurchaseViewScreen> {
             (Strings.total, inv.total, true),
             if (inv.advanceUsed != 0) ('منها من الدفعات المقدمة', inv.advanceUsed, false),
             if (returned > 0) ('مرتجع للمورد', returned, false),
-            if (returned > 0) ('الصافي بعد المرتجع', inv.total - returned, true),
             (Strings.paid, d.paid, false),
             if (refunded > 0) ('رده المورد عن المرتجع', refunded, false),
             (Strings.remaining, cancelled ? 0 : remaining, true),

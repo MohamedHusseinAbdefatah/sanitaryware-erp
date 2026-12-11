@@ -2,6 +2,33 @@
 
 Versions follow `version:` in `pubspec.yaml` and `lib/core/version.dart`.
 
+## 2.9.2
+
+The client's notes on 2.9.1: simpler, nothing left behind. No database
+change.
+
+- Correcting a purchase invoice leaves one invoice: the replaced copy is
+  deleted (stock, balance and books follow the corrected one). Only when
+  goods from the old copy were sold before the correction does it stay, out
+  of sight.
+- Cancelled invoices: a delete icon on every cancelled row of the sales and
+  purchases lists, besides "حذف نهائي" on the invoice page and "حذف
+  الملغاة" for all of them.
+- Expenses: "حذف" on every expense (for good, out of the books too), and
+  "تراجع عن استيراد" listing each group entered together (an Excel import
+  is one group) to delete it at once. New imports are kept as one group.
+- Deleting a customer or supplier: only live dealings stop it (active
+  invoices, confirmed orders, active payments, reservations, projects,
+  returns). Cancelled invoices and orders, quotations, drafts and cancelled
+  payments are deleted with it (owner).
+- Returns stay in Returns: the invoice lists no longer show a returns column,
+  status or total. An invoice's remaining still nets off its returns, and
+  its page shows one "مرتجع" line so the numbers add up.
+- Buying policy on the price list: "سياسة الشراء" on every list card shows
+  the suppliers who sell from that list and each one's discount; add a
+  supplier and discount, change it or stop it there. A new version of the
+  list keeps them.
+
 ## 2.9.1
 
 The client's notes on 2.9.0. No database change.

@@ -28,6 +28,7 @@ import '../../core/widgets/feedback.dart';
 import '../../core/widgets/list_kit.dart';
 import '../../core/widgets/pickers.dart';
 import '../../core/widgets/report_view.dart';
+import 'list_buying_dialog.dart';
 import 'list_type_field.dart';
 import '../products/bulk_category_dialog.dart';
 
@@ -704,6 +705,15 @@ class _VersionCard extends ConsumerWidget {
               l.vatStatus == VatStatus.unverified || l.vatRateBp == null
                   ? StatusPill.warn('الضريبة غير متحقق منها')
                   : StatusPill.good('${VatStatus.label(l.vatStatus)} ${_percent(l.vatRateBp!)}'),
+              // The list's suppliers and their discounts: set here, on the list.
+              if (ref.watch(currentUserProvider)?.can(Perm.purchase) ?? false)
+                OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                      visualDensity: VisualDensity.compact, padding: const EdgeInsets.symmetric(horizontal: 10)),
+                  onPressed: () => showListBuying(context, l, label: '${l.listType} V${l.versionNo}'),
+                  icon: const Icon(Icons.local_offer_outlined, size: 16),
+                  label: const Text('سياسة الشراء (الموردون وخصوماتهم)', style: TextStyle(fontSize: 12.5)),
+                ),
             ]),
             const SizedBox(height: 4),
             Text(

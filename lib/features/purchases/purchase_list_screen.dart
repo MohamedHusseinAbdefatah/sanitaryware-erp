@@ -84,8 +84,7 @@ class _PurchaseListScreenState extends ConsumerState<PurchaseListScreen> {
                   total: r.invoice.total,
                   paid: r.settled,
                   status: r.invoice.status,
-                  dueDate: r.invoice.dueDate,
-                  returned: r.returned);
+                  dueDate: r.invoice.dueDate);
               final searched = all
                   .where((r) =>
                       matchesSearch(_search, [r.invoice.number, r.invoice.supplierInvoiceNo, r.supplierName]))
@@ -120,7 +119,6 @@ class _PurchaseListScreenState extends ConsumerState<PurchaseListScreen> {
                       (PayState.unpaid, payStateLabel(PayState.unpaid), count(PayState.unpaid)),
                       (PayState.partial, payStateLabel(PayState.partial), count(PayState.partial)),
                       (PayState.paid, payStateLabel(PayState.paid), count(PayState.paid)),
-                      (PayState.returned, payStateLabel(PayState.returned), count(PayState.returned)),
                       (PayState.cancelled, payStateLabel(PayState.cancelled), count(PayState.cancelled)),
                     ],
                   ),
@@ -130,6 +128,15 @@ class _PurchaseListScreenState extends ConsumerState<PurchaseListScreen> {
                       emptyText: Strings.noInvoices,
                       onTap: (r) => context.go('/purchases/${r.invoice.id}'),
                       rowColor: (r) => r.invoice.status == DocStatus.cancelled ? AppColors.canvas : null,
+                      trailing: (r) => r.invoice.status == DocStatus.cancelled &&
+                              (ref.watch(currentUserProvider)?.isAdmin ?? false)
+                          ? IconButton(
+                              tooltip: 'حذف نهائي',
+                              icon: const Icon(Icons.delete_forever_outlined, color: AppColors.bad),
+                              onPressed: () => deleteCancelledInvoice(context, ref,
+                                  refType: RefType.purchaseInvoice, invoiceId: r.invoice.id, number: r.invoice.number),
+                            )
+                          : const SizedBox.shrink(),
                       columns: [
                         DataListColumn(Strings.invoiceNo, sortValue: (r) => r.invoice.number, flex: 2, (r) => Text(r.invoice.number,
                             style: const TextStyle(fontWeight: FontWeight.w700))),
@@ -141,9 +148,6 @@ class _PurchaseListScreenState extends ConsumerState<PurchaseListScreen> {
                                   style: const TextStyle(color: AppColors.brand, fontWeight: FontWeight.w600)),
                             )),
                         DataListColumn(Strings.total, sortValue: (r) => r.invoice.total, flex: 2, numeric: true, (r) => Text(formatMoney(r.invoice.total))),
-                        DataListColumn('مرتجع', sortValue: (r) => r.returned, flex: 2, numeric: true, (r) => Text(
-                            r.returned == 0 ? '' : formatMoney(r.returned),
-                            style: const TextStyle(color: AppColors.warn, fontWeight: FontWeight.w600))),
                         DataListColumn(Strings.remaining, sortValue: (r) => r.remaining, flex: 2, numeric: true, (r) {
                           final left = r.remaining;
 

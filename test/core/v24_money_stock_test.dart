@@ -298,8 +298,8 @@ void main() {
       expect(await shop.stockOf(shop.mixer), qtyOf(3));
       expect(fixed.total, 118000);
       expect((await purchases.detail(fixed.id)).paid, 50000, reason: 'the payment moved over');
-      final before = await (shop.db.select(shop.db.purchaseInvoices)..where((t) => t.id.equals(old.id))).getSingle();
-      expect(before.status, 'cancelled');
+      final before = await (shop.db.select(shop.db.purchaseInvoices)..where((t) => t.id.equals(old.id))).getSingleOrNull();
+      expect(before, isNull, reason: 'one invoice only: the replaced copy is deleted');
       expect(await shop.supplierBalance(), 118000 - 50000);
       await expectLater(
         purchases.correct(fixed.id, PurchaseInput(supplierId: shop.supplierId, lines: const []), reason: 'x', user: shop.cashier),
