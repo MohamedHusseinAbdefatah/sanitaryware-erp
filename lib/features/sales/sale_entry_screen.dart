@@ -14,6 +14,7 @@ import '../../core/quantity.dart';
 import '../../core/services/errors.dart';
 import '../../core/services/fifo_service.dart';
 import '../../core/services/product_service.dart';
+import '../../core/services/promotion_service.dart';
 import '../../core/services/sales_service.dart';
 import '../../core/services/selling_policy_service.dart';
 import '../../core/services/stock_price_service.dart';
@@ -151,7 +152,11 @@ class _SaleEntryScreenState extends ConsumerState<SaleEntryScreen> {
   bool _discountPercent = false;
   int get _discount =>
       discountAmount(_invoiceDiscount.text, percent: _discountPercent, subtotal: _subtotal) ?? 0;
-  int get _total => _subtotal - _discount + _deliveryFee;
+  int get _total => _subtotal - _discount + _roundUp + _deliveryFee;
+
+  /// What «تقريب لأعلى» added (0.67 left made 1.00); saved as a negative
+  /// invoice discount.
+  int _roundUp = 0;
 
   // How the goods reach the customer, and the fee charged for it.
   String? _deliveryMethod;
@@ -189,13 +194,16 @@ class _SaleEntryScreenState extends ConsumerState<SaleEntryScreen> {
   /// Close what is left unpaid as a settlement discount when saving.
   bool _settleRest = false;
 
-  /// Rounds the total down to the step in Settings (5 EGP by default): the
+  /// Rounds the total down: a fraction of a pound goes (12.67 → 12), a
+  /// whole total goes down to the step in Settings (5 EGP by default). The
   /// difference goes onto the invoice discount, as an amount.
   Future<void> _roundTotal() async {
     final step = await ref.read(settingsServiceProvider).roundingStep();
-    final off = roundingOff(_total, step);
+    _roundUp = 0;
+    final off = _total % 100 != 0 ? _total % 100 : roundingOff(_total, step);
     if (!mounted) return;
     if (off == 0) {
+      setState(() {});
       showToast(context, 'الإجمالي مقرَّب بالفعل');
       return;
     }
@@ -206,18 +214,58 @@ class _SaleEntryScreenState extends ConsumerState<SaleEntryScreen> {
     showToast(context, 'خُصم ${formatMoney(off)} للتقريب');
   }
 
+  /// Rounds the total up: a fraction becomes a whole pound (12.67 → 13), a
+  /// whole total goes up to the step. The customer pays the rounded total.
+  Future<void> _roundTotalUp() async {
+    final step = await ref.read(settingsServiceProvider).roundingStep();
+    if (!mounted) return;
+    final base = _total - _roundUp;
+    final fraction = base % 100;
+    final add = fraction != 0 ? 100 - fraction : (roundingOff(base, step) == 0 ? 0 : step - roundingOff(base, step));
+    if (add == 0) {
+      showToast(context, 'الإجمالي مقرَّب بالفعل');
+      return;
+    }
+    _roundUp = add;
+    _changed();
+    showToast(context, 'أُضيف ${formatMoney(add)} للتقريب');
+  }
+
   /// Recomputes after any edit. A cash sale is paid in full by default.
   void _changed() {
     _fillCustomerDiscounts();
     if (_customer == null && !_paidEdited) _paid.text = _plain(_total);
     setState(() {});
+    _refreshPromotions();
   }
 
-  /// Each line gets its policy and customer discount unless the person has
-  /// typed one. 21% from the policy and 1% more is 22%.
+  /// Discounts for a period and bundles («العروض») in force on the
+  /// invoice's day, by product.
+  Map<int, AppliedPromotion> _promos = const {};
+  int _promoRun = 0;
+
+  Future<void> _refreshPromotions() async {
+    final run = ++_promoRun;
+    final found = await ref.read(promotionServiceProvider).forInvoice([
+      for (final l in _lines)
+        if (l.qtyValue != null) (l.product.id, l.qtyValue!),
+    ], _date ?? DateTime.now());
+    if (!mounted || run != _promoRun) return;
+    final same = found.length == _promos.length &&
+        found.entries.every((e) => _promos[e.key]?.promotionId == e.value.promotionId);
+    if (same) return;
+    _promos = found;
+    _fillCustomerDiscounts();
+    if (_customer == null && !_paidEdited) _paid.text = _plain(_total);
+    setState(() {});
+  }
+
+  /// Each line gets its policy, customer and promotion discount unless the
+  /// person has typed one. 21% from the policy and 1% more is 22%.
   void _fillCustomerDiscounts() {
     for (final l in _lines.where((l) => !l.discountEdited)) {
-      final bp = l.quote?.totalBp ?? 0;
+      final sum = (l.quote?.totalBp ?? 0) + (_promos[l.product.id]?.discountBp ?? 0);
+      final bp = sum > 10000 ? 10000 : sum;
       final text = bp > 0 ? _percentText(bp) : '';
       if (l.discount.text != text) l.discount.text = text;
     }
@@ -255,6 +303,13 @@ class _SaleEntryScreenState extends ConsumerState<SaleEntryScreen> {
       if (quote == null || !mounted) return;
     }
     final line = _Line(row, quote, cost?.averageUnitCost, split);
+    // No price list prices it (a product added by hand): start from the
+    // price it was last sold at; the person types it otherwise.
+    if (quotes.isEmpty) {
+      final last = await ref.read(salesServiceProvider).lastPrice(row.product.id);
+      if (!mounted) return;
+      if (last != null) line.price.text = _plain(last);
+    }
     setState(() {
       _lines.add(line);
       _searchKey++;
@@ -407,7 +462,7 @@ class _SaleEntryScreenState extends ConsumerState<SaleEntryScreen> {
             directUnitCost: l.directUnitCost,
           ),
       ],
-      discount: _discount,
+      discount: _discount - _roundUp,
       paidAmount: _paidValue,
       paymentMethod: _method,
       notes: _notes.text,
@@ -572,7 +627,10 @@ class _SaleEntryScreenState extends ConsumerState<SaleEntryScreen> {
                   DocDateButton(
                     value: _date,
                     enabled: ref.watch(currentUserProvider)?.isAdmin ?? false,
-                    onChanged: (d) => setState(() => _date = d),
+                    onChanged: (d) {
+                      _date = d;
+                      _changed();
+                    },
                   ),
                   Row(
                     mainAxisSize: MainAxisSize.min,
@@ -679,6 +737,7 @@ class _SaleEntryScreenState extends ConsumerState<SaleEntryScreen> {
                               index: i,
                               line: _lines[i - 1],
                               showCost: isAdmin,
+                              promo: _promos[_lines[i - 1].product.id],
                               qtyOnInvoice: _qtyOnInvoice(_lines[i - 1].product.id),
                               onChanged: _changed,
                               onPriceEdited: () => _lines[i - 1].priceEdited = true,
@@ -722,13 +781,29 @@ class _SaleEntryScreenState extends ConsumerState<SaleEntryScreen> {
                   ),
                   AmountLabel(Strings.total, _total, big: true),
                   Tooltip(
-                    message: 'ينزل الإجمالي لأقرب مضاعف لخطوة التقريب (من الإعدادات)، والفرق يضاف لخصم الفاتورة',
+                    message: 'يشيل الكسر (12.67 تبقى 12) أو ينزل لخطوة التقريب، والفرق يضاف لخصم الفاتورة',
                     child: OutlinedButton.icon(
                       onPressed: _total <= 0 ? null : _roundTotal,
-                      icon: const Icon(Icons.exposure_neg_1, size: 18),
-                      label: const Text('تقريب'),
+                      icon: const Icon(Icons.arrow_downward, size: 18),
+                      label: const Text('تقريب لأسفل'),
                     ),
                   ),
+                  Tooltip(
+                    message: 'يكمّل الكسر لجنيه (12.67 تبقى 13) أو يطلع لخطوة التقريب',
+                    child: OutlinedButton.icon(
+                      onPressed: _total <= 0 ? null : _roundTotalUp,
+                      icon: const Icon(Icons.arrow_upward, size: 18),
+                      label: const Text('تقريب لأعلى'),
+                    ),
+                  ),
+                  if (_roundUp > 0)
+                    InputChip(
+                      label: Text('تقريب +${formatMoney(_roundUp)}'),
+                      onDeleted: () {
+                        _roundUp = 0;
+                        _changed();
+                      },
+                    ),
                   SizedBox(
                     width: 130,
                     child: MoneyField(
@@ -834,6 +909,7 @@ class _LineRow extends StatelessWidget {
     required this.index,
     required this.line,
     required this.showCost,
+    this.promo,
     required this.qtyOnInvoice,
     required this.onChanged,
     required this.onPriceEdited,
@@ -844,6 +920,7 @@ class _LineRow extends StatelessWidget {
   final int index;
   final _Line line;
   final bool showCost;
+  final AppliedPromotion? promo;
   final int qtyOnInvoice;
   final VoidCallback onChanged;
   final VoidCallback onPriceEdited;
@@ -879,10 +956,15 @@ class _LineRow extends StatelessWidget {
                 ]),
                 Text(
                   line.quote == null
-                      ? '${line.product.code} · لا يوجد سعر معتمد'
+                      ? '${line.product.code} · بدون قائمة أسعار: اكتب السعر'
                       : '${line.product.code} · ${line.quote!.quote.label}',
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
+                if (promo != null)
+                  Text(
+                    'عرض «${promo!.name}»: خصم ${_percentText(promo!.discountBp)}%',
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(color: AppColors.good),
+                  ),
                 if (line.priceSplit.old != 0 || line.priceSplit.unknown != 0)
                   Text(
                     [

@@ -1,3 +1,3 @@
 /// Shown in Settings and on the login screen. Keep in step with the
 /// `version:` line in pubspec.yaml (a test checks it) and CHANGELOG.md.
-const appVersion = '2.9.2';
+const appVersion = '2.10.0';

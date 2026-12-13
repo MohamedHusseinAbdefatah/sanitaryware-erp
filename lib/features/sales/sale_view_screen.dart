@@ -154,7 +154,8 @@ class _SaleViewScreenState extends ConsumerState<SaleViewScreen> {
           ],
           totals: [
             (Strings.subtotal, inv.subtotal, false),
-            if (inv.discount != 0) (Strings.invoiceDiscount, inv.discount, false),
+            if (inv.discount > 0) (Strings.invoiceDiscount, inv.discount, false),
+            if (inv.discount < 0) ('تقريب', -inv.discount, false),
             if (inv.deliveryFee != 0) ('رسوم التوصيل', inv.deliveryFee, false),
             (Strings.total, inv.total, true),
             if (returned > 0) ('مرتجع', returned, false),
@@ -164,7 +165,16 @@ class _SaleViewScreenState extends ConsumerState<SaleViewScreen> {
             if (d.customerBalance != null) (Strings.customerBalanceNow, d.customerBalance!, false),
           ],
           notes: inv.notes,
-          payments: [for (final p in payments) PaymentLine.of(p, paymentMethodLabel(p.method))],
+          payments: [
+            for (final p in payments)
+              PaymentLine.of(p, paymentMethodLabel(p.method),
+                  trailing: p.status == DocStatus.active
+                      ? PaymentActions(
+                          payment: p,
+                          partyName: d.customer?.name ?? 'نقدي',
+                          onChanged: () { if (mounted) setState(() => _detail = _load()); })
+                      : null),
+          ],
           actions: [
                 if (!cancelled && d.customer != null && remaining > 0)
                   OutlinedButton.icon(
@@ -181,7 +191,7 @@ class _SaleViewScreenState extends ConsumerState<SaleViewScreen> {
                       if (ok && mounted) setState(() => _detail = _load());
                     },
                     icon: const Icon(Icons.price_check),
-                    label: const Text('خصم تسوية للمتبقي'),
+                    label: const Text('تسوية المتبقي (خصم أو تقريب)'),
                   ),
                 if (!cancelled)
                   OutlinedButton.icon(

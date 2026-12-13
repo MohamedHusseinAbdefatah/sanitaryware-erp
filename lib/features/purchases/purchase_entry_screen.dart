@@ -210,7 +210,7 @@ class _PurchaseEntryScreenState extends ConsumerState<PurchaseEntryScreen> {
   /// What the advances can give: what is left of them, plus (when
   /// correcting) what the old invoice took, which comes back on saving.
   int get _advanceAvailable => (_advanceBalance?.remaining ?? 0) + (_correcting?.advanceUsed ?? 0);
-  int get _paidValue => _correcting != null ? _correctingPaid : moneyOrZero(_paid);
+  int get _paidValue => moneyOrZero(_paid);
   int _correctingPaid = 0;
   int get _remaining => _total - _paidValue - _advanceValue;
 
@@ -375,6 +375,7 @@ class _PurchaseEntryScreenState extends ConsumerState<PurchaseEntryScreen> {
     setState(() {
       _correcting = inv;
       _correctingPaid = paid.where((p) => p.status == DocStatus.active).fold(0, (s, p) => s + p.amount);
+      _paid.text = _correctingPaid == 0 ? '' : formatMoney(_correctingPaid).replaceAll(',', '');
       _supplier = d.supplier;
       _lines.addAll(lines);
       _supplierInvoiceNo.text = inv.supplierInvoiceNo ?? '';
@@ -605,6 +606,7 @@ class _PurchaseEntryScreenState extends ConsumerState<PurchaseEntryScreen> {
             ),
             reason: reason,
             user: ref.read(currentUserProvider)!,
+            paidAmount: moneyOrZero(_paid),
           ),
     );
     if (!mounted) return;
@@ -1153,7 +1155,14 @@ class _PurchaseEntryScreenState extends ConsumerState<PurchaseEntryScreen> {
                   ),
                 ]),
               if (_correcting != null) ...[
-                AmountLabel('مدفوع من قبل (ينتقل للفاتورة المصححة)', _correctingPaid),
+                MoneyField(
+                  controller: _paid,
+                  label: 'المدفوع فعلاً (عدّله لو اتسجل غلط)',
+                  onChanged: (_) => setState(() {}),
+                ),
+                if (moneyOrZero(_paid) != _correctingPaid)
+                  Text('كان مسجلاً ${formatMoney(_correctingPaid)}؛ يُصحَّح مع الفاتورة',
+                      style: const TextStyle(color: AppColors.info, fontSize: 12)),
                 AmountLabel(Strings.remaining, _remaining, color: _remaining > 0 ? AppColors.warn : AppColors.good),
               ],
               if (_correcting == null) ...[

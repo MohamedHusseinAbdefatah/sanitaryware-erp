@@ -2,6 +2,33 @@
 
 Versions follow `version:` in `pubspec.yaml` and `lib/core/version.dart`.
 
+## 2.10.0
+
+The client's notes on 2.9.2. Schema 22 (promotions); the upgrade is automatic.
+
+- WhatsApp: the invoice's "واتساب" opens the chat on the customer's number
+  (asked for when the customer has none) with the invoice number, total,
+  paid and remaining typed, then pastes the PDF into the chat in WhatsApp
+  Desktop: press Enter to send (Ctrl+V if it was not pasted). The link is
+  opened with Start-Process; WhatsApp from the Store is found too.
+- A wrong payment: every payment on an invoice page has "تعديل الدفعة" and
+  "حذف الدفعة". Correcting a purchase invoice has "المدفوع فعلاً": the
+  newest payments are cut or removed, or one is added.
+- Rounding both ways: "تقريب لأسفل" drops the fraction (12.67 → 12) or goes down
+  to the step, "تقريب لأعلى" makes it a whole pound (12.67 → 13) or the next
+  step. On a saved sale, "تسوية المتبقي" takes the rest off as a discount or
+  rounds it up (shown as "تقريب" on the invoice and its print). Never more
+  than one step.
+- A product no price list prices is sold at the price typed, without an
+  approval; its last selling price is suggested. Replacing a list price by
+  hand still needs the manager.
+- An invoice with an old date may use the price list in force today, even if
+  that list started after the invoice's date.
+- Promotions ("العروض والباكدجات" in price lists): a discount for a period
+  on all products, a brand or chosen products, or a bundle of products
+  bought together. Sales apply the best one in force that day on top of the
+  customer's discount, and it is allowed without an approval.
+
 ## 2.9.2
 
 The client's notes on 2.9.1: simpler, nothing left behind. No database

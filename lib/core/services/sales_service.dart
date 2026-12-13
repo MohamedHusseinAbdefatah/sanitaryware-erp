@@ -12,12 +12,14 @@ import 'doc_types.dart';
 import 'errors.dart';
 import 'fifo_service.dart';
 import 'numbering_service.dart';
+import 'promotion_service.dart';
 import 'purchase_service.dart';
 import 'query_helpers.dart';
 import 'reservation_service.dart';
 import 'selling_policy_service.dart';
 import 'settings_service.dart';
 import 'stock_service.dart';
+import 'supplier_advance_service.dart' show refuseLocked;
 
 export 'doc_types.dart';
 
@@ -302,8 +304,13 @@ class SalesService {
 
       // 2. Totals and payment.
       final subtotal = input.subtotal;
-      if (input.discount < 0 || input.discount > subtotal) {
+      if (input.discount > subtotal) {
         throw ValidationException('خصم الفاتورة أكبر من قيمتها');
+      }
+      // A negative discount is a rounding up (0.67 left made 1.00): never
+      // more than one rounding step.
+      if (input.discount < 0 && -input.discount > await roundUpLimit()) {
+        throw ValidationException('التقريب لأعلى لا يزيد عن ${formatMoney(await roundUpLimit())}');
       }
       final total = input.total;
       if (input.paidAmount < 0) throw ValidationException('المبلغ المدفوع لا يمكن أن يكون سالباً');
@@ -434,6 +441,10 @@ class SalesService {
       final manualNames = <String>[], overLimitNames = <String>[], lowMarginNames = <String>[];
       // The invoice discount is split over the lines, exactly, for profit and tax.
       final shares = allocateProportionally(input.discount, [for (final l in input.lines) l.total]);
+      // Discounts for a period and bundles in force that day are allowed
+      // without an approval.
+      final promos = await PromotionService(db)
+          .forInvoice([for (final l in input.lines) (l.productId, l.qty)], date);
       for (var n = 0; n < input.lines.length; n++) {
         final line = input.lines[n];
         final net = line.total - shares[n];
@@ -448,6 +459,7 @@ class SalesService {
           locked: line.locked,
           customer: customer,
           date: date,
+          promotionBp: promos[line.productId]?.discountBp ?? 0,
         );
         if (check.manualPrice) manualNames.add(name);
         if (check.overDiscountLimit) overLimitNames.add(name);
@@ -688,6 +700,65 @@ class SalesService {
 
   /// Admin only. Marks the invoice cancelled, puts the stock back and
   /// cancels the payment taken with it. Nothing is deleted.
+  /// The unit price a product was last sold at (active invoices), for a
+  /// product no price list prices. Null if it was never sold.
+  Future<int?> lastPrice(int productId) async {
+    final row = await db.customSelect(
+      '''
+      SELECT it.unit_price FROM sales_invoice_items it
+      JOIN sales_invoices si ON si.id = it.invoice_id
+      WHERE it.product_id = ? AND si.status = 'active'
+      ORDER BY si.date DESC, it.id DESC LIMIT 1
+      ''',
+      variables: [Variable.withInt(productId)],
+      readsFrom: {db.salesInvoiceItems, db.salesInvoices},
+    ).getSingleOrNull();
+    return row?.read<int>('unit_price');
+  }
+
+  /// The most a total may be rounded up: one rounding step, at least 1 EGP.
+  Future<int> roundUpLimit() async {
+    final step = await SettingsService(db).roundingStep();
+    return step < 100 ? 100 : step;
+  }
+
+  /// Rounds what is left on a saved invoice up: 0.67 left becomes 1.00 to
+  /// pay. The [extra] is added to the invoice (a negative discount shown as
+  /// «تقريب»), so the customer owes it and it counts as sales.
+  Future<void> roundUp(int invoiceId, int extra, {required User user}) {
+    return db.transaction(() async {
+      if (user.readOnly) throw ValidationException('هذا المستخدم للاطلاع فقط ولا يسجل عمليات');
+      final inv = await (db.select(db.salesInvoices)..where((t) => t.id.equals(invoiceId))).getSingleOrNull();
+      if (inv == null || inv.status != DocStatus.active) throw ValidationException('الفاتورة غير موجودة أو ملغاة');
+      if (inv.customerId == null) throw ValidationException('فاتورة البيع النقدي بلا عميل مدفوعة بالكامل');
+      await refuseLocked(db, inv.date);
+      final limit = await roundUpLimit();
+      final discount = inv.discount - extra;
+      if (extra <= 0 || (discount < 0 && -discount > limit)) {
+        throw ValidationException('التقريب لأعلى بين صفر و${formatMoney(limit)}');
+      }
+      final items = await (db.select(db.salesInvoiceItems)..where((t) => t.invoiceId.equals(invoiceId))).get();
+      final shares = allocateProportionally(discount, [for (final i in items) i.lineTotal]);
+      for (var n = 0; n < items.length; n++) {
+        await (db.update(db.salesInvoiceItems)..where((t) => t.id.equals(items[n].id))).write(
+            SalesInvoiceItemsCompanion(
+                invoiceDiscountShare: Value(shares[n]), netTotal: Value(items[n].lineTotal - shares[n])));
+      }
+      await (db.update(db.salesInvoices)..where((t) => t.id.equals(invoiceId))).write(SalesInvoicesCompanion(
+            discount: Value(discount),
+            total: Value(inv.total + extra),
+            updatedAt: Value(DateTime.now()),
+          ));
+      await AuditService(db).log(
+        action: AuditAction.update,
+        entity: 'sales_invoice',
+        entityId: invoiceId,
+        userId: user.id,
+        details: 'تقريب لأعلى ${formatMoney(extra)} على ${inv.number}',
+      );
+    });
+  }
+
   Future<void> cancel(int invoiceId, {required String reason, required User user}) {
     return db.transaction(() async {
       if (!user.can(Perm.cancel)) throw ValidationException('إلغاء الفواتير للمدير أو المحاسب');

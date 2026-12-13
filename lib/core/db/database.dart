@@ -64,6 +64,8 @@ part 'database.g.dart';
   StockEntryLines,
   RememberedLogins,
   ProjectTasks,
+  Promotions,
+  PromotionItems,
 ])
 class AppDatabase extends _$AppDatabase {
   AppDatabase(super.e);
@@ -71,7 +73,7 @@ class AppDatabase extends _$AppDatabase {
   @override
   int get schemaVersion => latestSchemaVersion;
 
-  static const latestSchemaVersion = 21;
+  static const latestSchemaVersion = 22;
 
   /// The categories every shop starts with. The first three are the old
   /// price levels; discounts start at 0 until the owner sets them.
@@ -484,6 +486,14 @@ class AppDatabase extends _$AppDatabase {
   /// hand-entered stock, remembered sign-ins and project tasks. Only new
   /// columns and tables; the one data step copies what each purchase invoice
   /// took from an advance into an allocation row, so no amount changes.
+  Future<void> _upgradeToV22(Migrator m) async {
+    for (final TableInfo t in [promotions, promotionItems]) {
+      if (!await _tableExists(t.actualTableName)) await m.createTable(t);
+    }
+    await customStatement(
+        'CREATE INDEX IF NOT EXISTS idx_promotion_items_promo ON promotion_items (promotion_id)');
+  }
+
   Future<void> _upgradeToV21(Migrator m) async {
     await _addColumns(m, products, [products.specialOrder]);
     await _addColumns(m, salesOrderLines, [salesOrderLines.directSupplierId, salesOrderLines.directUnitCost]);
@@ -662,6 +672,7 @@ class AppDatabase extends _$AppDatabase {
           if (from < 19) await _upgradeToV19(m);
           if (from < 20) await _upgradeToV20(m);
           if (from < 21) await _upgradeToV21(m);
+          if (from < 22) await _upgradeToV22(m);
         },
         beforeOpen: (details) async {
           // Make SQLite enforce references between tables.

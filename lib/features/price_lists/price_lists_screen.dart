@@ -21,6 +21,9 @@ import '../../core/services/errors.dart';
 import '../../core/services/price_list_import_service.dart';
 import '../../core/services/price_list_service.dart';
 import '../../core/services/product_service.dart';
+import '../../core/services/promotion_service.dart';
+import '../../core/dates.dart';
+import '../../core/quantity.dart';
 import '../../core/services/selling_policy_service.dart';
 import '../../core/theme.dart';
 import '../../core/widgets/data_list.dart';
@@ -34,6 +37,7 @@ import '../products/bulk_category_dialog.dart';
 
 part 'pdf_import_dialog.dart';
 part 'selling_discounts_tab.dart';
+part 'promotions_tab.dart';
 
 String _date(DateTime d) =>
     '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
@@ -220,7 +224,7 @@ class PriceListsScreen extends StatelessWidget {
           child: Row(mainAxisSize: MainAxisSize.min, children: [Icon(icon, size: 18), const SizedBox(width: 6), Text(label)]),
         );
     return DefaultTabController(
-      length: 4,
+      length: 5,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -235,6 +239,7 @@ class PriceListsScreen extends StatelessWidget {
                 tab(Icons.fact_check_outlined, 'قيد المراجعة'),
                 tab(Icons.shopping_cart_outlined, 'سياسات الشراء'),
                 tab(Icons.discount_outlined, 'خصومات البيع'),
+                tab(Icons.local_offer_outlined, 'العروض والباكدجات'),
               ],
             ),
           ),
@@ -245,6 +250,7 @@ class PriceListsScreen extends StatelessWidget {
               _ReviewTab(),
               _BuyingTab(),
               _SellingDiscountsTab(),
+              _PromotionsTab(),
             ]),
           ),
         ],

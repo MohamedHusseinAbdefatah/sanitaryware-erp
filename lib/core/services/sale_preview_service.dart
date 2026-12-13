@@ -2,6 +2,7 @@ import '../db/database.dart';
 import '../pricing_math.dart';
 import '../quantity.dart';
 import 'fifo_service.dart';
+import 'promotion_service.dart';
 import 'sales_service.dart';
 import 'selling_policy_service.dart';
 import 'stock_service.dart';
@@ -115,13 +116,16 @@ class SalePreviewService {
     final fifo = FifoService(db);
     final sellable = await StockService(db).sellableLocationIds();
     final shares = allocateProportionally(input.discount, [for (final l in input.lines) l.total]);
+    final promos = await PromotionService(db).forInvoice([for (final l in input.lines) (l.productId, l.qty)], date);
     final lines = <SaleLinePreview>[];
     final wanted = <int, int>{};
     for (var n = 0; n < input.lines.length; n++) {
       final line = input.lines[n];
       final product = await (db.select(db.products)..where((t) => t.id.equals(line.productId))).getSingle();
       final net = line.total - shares[n];
+      final promo = promos[line.productId]?.discountBp ?? 0;
       final check = await policies.check(
+        promotionBp: promo,
         product: product,
         qty: line.qty,
         unitPrice: line.unitPrice,

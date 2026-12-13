@@ -1006,3 +1006,30 @@ class ProjectTasks extends Table with Timestamps {
   IntColumn get remindDaysBefore => integer().withDefault(const Constant(2))();
   TextColumn get notes => text().nullable()();
 }
+
+/// Schema 22: a discount for a period. 'discount' takes [discountBp] off
+/// every product it covers (all products, a brand, or the products listed)
+/// between [startsOn] and [endsOn]. 'bundle' takes it off the listed
+/// products only when the invoice has all of them, each in at least its qty.
+class Promotions extends Table with Timestamps {
+  IntColumn get id => integer().autoIncrement()();
+  TextColumn get name => text()();
+  // 'discount' or 'bundle'
+  TextColumn get kind => text().withDefault(const Constant('discount'))();
+  IntColumn get discountBp => integer()();
+  DateTimeColumn get startsOn => dateTime()();
+  DateTimeColumn get endsOn => dateTime()();
+  // A discount on one brand; null with no products listed = all products.
+  IntColumn get brandId => integer().nullable().references(Brands, #id)();
+  BoolColumn get isActive => boolean().withDefault(const Constant(true))();
+  TextColumn get notes => text().nullable()();
+}
+
+/// A product a promotion covers; [qty] is what a bundle needs of it.
+@TableIndex(name: 'idx_promotion_items_promo', columns: {#promotionId})
+class PromotionItems extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  IntColumn get promotionId => integer().references(Promotions, #id)();
+  IntColumn get productId => integer().references(Products, #id)();
+  IntColumn get qty => integer().withDefault(const Constant(1000))();
+}

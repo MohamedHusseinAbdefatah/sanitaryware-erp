@@ -36,6 +36,7 @@ import 'services/return_service.dart';
 import 'services/sales_order_service.dart';
 import 'services/sales_service.dart';
 import 'services/settings_service.dart';
+import 'services/promotion_service.dart';
 import 'services/statement_service.dart';
 import 'services/stock_entry_service.dart';
 import 'services/stock_service.dart';
@@ -176,3 +177,6 @@ final stockEntryServiceProvider =
 
 final projectServiceProvider =
     Provider<ProjectService>((ref) => ProjectService(ref.watch(databaseProvider)));
+
+final promotionServiceProvider =
+    Provider<PromotionService>((ref) => PromotionService(ref.watch(databaseProvider)));

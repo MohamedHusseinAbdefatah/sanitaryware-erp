@@ -320,7 +320,16 @@ class _PurchaseViewScreenState extends ConsumerState<PurchaseViewScreen> {
             (Strings.remaining, cancelled ? 0 : remaining, true),
           ],
           notes: inv.notes,
-          payments: [for (final p in payments) PaymentLine.of(p, paymentMethodLabel(p.method))],
+          payments: [
+            for (final p in payments)
+              PaymentLine.of(p, paymentMethodLabel(p.method),
+                  trailing: p.status == DocStatus.active
+                      ? PaymentActions(
+                          payment: p,
+                          partyName: d.supplier.name,
+                          onChanged: () { if (mounted) setState(() => _detail = _load()); })
+                      : null),
+          ],
           actions: [
             if (!cancelled && _receipts.any((r) => r.pending > 0))
               FilledButton.icon(

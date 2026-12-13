@@ -542,8 +542,11 @@ class PurchaseService {
   /// move to it, and the old one is cancelled and kept on record. Stock,
   /// costs, the supplier's balance and the books follow from the documents.
   /// [replacement] must be for the same supplier; its paid amount is not
-  /// used (the old payments carry over).
-  Future<PurchaseInvoice> correct(int invoiceId, PurchaseInput replacement, {required String reason, required User user}) {
+  /// used (the old payments carry over). [paidAmount], when given, is what
+  /// was really paid on the invoice: a wrong payment is fixed in the same
+  /// step (the newest payments are cut or removed, or one is added).
+  Future<PurchaseInvoice> correct(int invoiceId, PurchaseInput replacement,
+      {required String reason, required User user, int? paidAmount}) {
     return db.transaction(() async {
       if (!user.isAdmin) throw ValidationException('تصحيح فواتير الشراء للمالك فقط');
       final old = await (db.select(db.purchaseInvoices)..where((t) => t.id.equals(invoiceId))).getSingleOrNull();
@@ -553,15 +556,43 @@ class PurchaseService {
       if (replacement.supplierId != old.supplierId) throw ValidationException('التصحيح لنفس المورد فقط');
       await refuseLocked(db, old.date);
       await refuseLocked(db, replacement.date ?? old.date);
-      final payments = await (db.select(db.payments)
-            ..where((t) =>
-                t.invoiceRefType.equals(RefType.purchaseInvoice) &
-                t.invoiceRefId.equals(invoiceId) &
-                t.status.equals(DocStatus.active)))
-          .get();
-      final paid = payments.fold<int>(0, (s, p) => s + p.amount);
+      final paymentsBefore = await _activePaymentsOn(invoiceId);
+      var payments = paymentsBefore;
+      var paid = payments.fold<int>(0, (s, p) => s + p.amount);
       final fromAdvance = old.advanceUsed;
-      if (paid + fromAdvance > replacement.total) {
+      var addPaid = 0;
+      if (paidAmount != null && paidAmount != paid) {
+        if (paidAmount < 0) throw ValidationException('المدفوع لا يكون سالباً');
+        if (paidAmount + fromAdvance > replacement.total) {
+          throw ValidationException('المدفوع (${formatMoney(paidAmount + fromAdvance)}) أكبر من إجمالي الفاتورة '
+              '(${formatMoney(replacement.total)})');
+        }
+        if (paidAmount > paid) {
+          addPaid = paidAmount - paid;
+        } else {
+          final money = PaymentService(db);
+          var cut = paid - paidAmount;
+          final why = 'تصحيح المدفوع على الفاتورة ${old.number}';
+          final newestFirst = payments.where((p) => p.method != PaymentMethod.cheque).toList()
+            ..sort((a, b) => b.id.compareTo(a.id));
+          for (final p in newestFirst) {
+            if (cut == 0) break;
+            if (cut >= p.amount) {
+              await money.remove(p.id, reason: why, user: user);
+              cut -= p.amount;
+            } else {
+              await money.correct(p.id, amount: p.amount - cut, reason: why, user: user);
+              cut = 0;
+            }
+          }
+          if (cut > 0) {
+            throw ValidationException('جزء من المدفوع شيكات؛ الشيك يُعدَّل أو يُحذف من صفحة الشيكات');
+          }
+          payments = await _activePaymentsOn(invoiceId);
+          paid = payments.fold<int>(0, (s, p) => s + p.amount);
+        }
+      }
+      if (paid + addPaid + fromAdvance > replacement.total) {
         throw ValidationException('المدفوع على الفاتورة (${formatMoney(paid + fromAdvance)}) أكبر من إجماليها بعد '
             'التصحيح (${formatMoney(replacement.total)}). ألغِ أو صحّح الدفعة الزائدة أولاً.');
       }
@@ -603,6 +634,18 @@ class PurchaseService {
         await (db.update(db.payments)..where((t) => t.id.equals(p.id))).write(
             PaymentsCompanion(invoiceRefId: Value(fresh.id), updatedAt: Value(DateTime.now())));
       }
+      if (addPaid > 0) {
+        await PaymentService(db).pay(
+          PaymentInput(
+            partyId: old.supplierId,
+            amount: addPaid,
+            invoiceId: fresh.id,
+            date: fresh.date,
+            notes: 'تصحيح المدفوع على الفاتورة ${old.number}',
+          ),
+          user: user,
+        );
+      }
       await cancel(invoiceId, reason: 'استُبدلت بالنسخة المصححة: ${reason.trim()}', user: user);
       // One invoice only: the replaced copy goes for good. If its goods were
       // sold before the correction it must stay (for the cost of those
@@ -626,6 +669,13 @@ class PurchaseService {
       return (db.select(db.purchaseInvoices)..where((t) => t.id.equals(fresh.id))).getSingle();
     });
   }
+
+  Future<List<Payment>> _activePaymentsOn(int invoiceId) => (db.select(db.payments)
+        ..where((t) =>
+            t.invoiceRefType.equals(RefType.purchaseInvoice) &
+            t.invoiceRefId.equals(invoiceId) &
+            t.status.equals(DocStatus.active)))
+      .get();
 
   /// Marks a copy replaced by a correction; such copies stay off the lists.
   static const replacedMark = '(قبل التصحيح #';

@@ -71,6 +71,7 @@ VatSplit? vatOf(int amount, String? status, int? rateBp) {
 /// [total] exactly: leftover piastres go to the largest remainders, ties to
 /// the earlier line.
 List<int> allocateProportionally(int total, List<int> weights) {
+  if (total < 0) return [for (final p in allocateProportionally(-total, weights)) -p];
   final sum = weights.fold<int>(0, (s, w) => s + w);
   if (weights.isEmpty) return const [];
   if (sum == 0) {

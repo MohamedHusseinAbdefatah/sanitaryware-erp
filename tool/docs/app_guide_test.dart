@@ -276,6 +276,16 @@ final _content = <_B>[
     'Reasons are optional, except to reopen a closed period, for a bounced cheque, rejected goods and stock adjustments.',
     'Purchase lines can be received into different places, and a line split between the showroom and the warehouse.',
   ]),
+  const _H('WhatsApp, payments, rounding, promotions (2.10)', level: 2),
+  const _L([
+    'WhatsApp opens the chat on the customer\'s number (asked for when missing) with the invoice number and amounts '
+        'typed, and pastes the PDF into it: press Enter to send.',
+    'A wrong payment is edited or deleted from the invoice page; a purchase correction can fix the amount paid.',
+    'Rounding goes down (drop 0.67) or up (0.67 becomes 1.00), on a new invoice or on what is left of a saved one.',
+    'A product no price list prices is sold at the price typed, with no approval; its last price is suggested.',
+    'An old invoice may use the price list in force today.',
+    'Promotions: a discount for a period (all products, a brand or chosen products) or a bundle; sales apply them.',
+  ]),
   const _H('Simpler housekeeping (2.9.2)', level: 2),
   const _L([
     'A corrected purchase invoice leaves one invoice: the replaced copy is deleted unless its goods were sold first.',

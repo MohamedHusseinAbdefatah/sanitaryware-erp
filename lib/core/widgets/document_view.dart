@@ -208,6 +208,7 @@ class DocumentView extends StatelessWidget {
                                           ),
                                         ),
                                         Text(formatMoney(p.amount), style: const TextStyle(fontWeight: FontWeight.w700)),
+                                        if (p.trailing != null) p.trailing!,
                                       ],
                                     ),
                                   ),
@@ -264,6 +265,7 @@ class PaymentLine {
     required this.method,
     required this.amount,
     this.cancelled = false,
+    this.trailing,
   });
 
   final String number;
@@ -272,12 +274,16 @@ class PaymentLine {
   final int amount;
   final bool cancelled;
 
-  factory PaymentLine.of(Payment p, String methodLabel) => PaymentLine(
+  /// Actions for this payment (edit, delete) shown at the end of its line.
+  final Widget? trailing;
+
+  factory PaymentLine.of(Payment p, String methodLabel, {Widget? trailing}) => PaymentLine(
         number: p.number,
         date: p.date,
         method: methodLabel,
         amount: p.amount,
         cancelled: p.status == 'cancelled',
+        trailing: trailing,
       );
 }
 

@@ -122,6 +122,9 @@ Future<Uint8List> salesInvoicePdf(SalesInvoiceDetail d, PrintCompany company, Pd
   ];
   final before = d.lines.fold<int>(0, (s, l) => s + lineAmount(l.item.qty, l.item.unitPrice));
   final lineDiscounts = d.lines.fold<int>(0, (s, l) => s + l.item.discount);
+  // A negative invoice discount is a rounding up, shown on its own line.
+  final invDiscount = inv.discount > 0 ? inv.discount : 0;
+  final roundedUp = inv.discount < 0 ? -inv.discount : 0;
   return _document(
     fonts: fonts,
     company: company,
@@ -157,11 +160,12 @@ Future<Uint8List> salesInvoicePdf(SalesInvoiceDetail d, PrintCompany company, Pd
       ),
       pw.SizedBox(height: 10),
       _totals([
-        if (lineDiscounts != 0 || inv.discount != 0) ('الإجمالي قبل الخصم', before, false),
+        if (lineDiscounts != 0 || invDiscount != 0) ('الإجمالي قبل الخصم', before, false),
         if (lineDiscounts != 0) ('خصم الأصناف', lineDiscounts, false),
-        if (inv.discount != 0) ('خصم الفاتورة', inv.discount, false),
-        if (lineDiscounts != 0 || inv.discount != 0) ('إجمالي الخصم', lineDiscounts + inv.discount, true),
-        if (lineDiscounts == 0 && inv.discount == 0) ('المجموع', inv.subtotal, false),
+        if (invDiscount != 0) ('خصم الفاتورة', invDiscount, false),
+        if (lineDiscounts != 0 || invDiscount != 0) ('إجمالي الخصم', lineDiscounts + invDiscount, true),
+        if (lineDiscounts == 0 && invDiscount == 0) ('المجموع', inv.subtotal, false),
+        if (roundedUp != 0) ('تقريب', roundedUp, false),
         if (inv.deliveryFee != 0) ('رسوم التوصيل', inv.deliveryFee, false),
         ('الإجمالي', inv.total, true),
         if (d.returned > 0) ('مرتجع', d.returned, false),

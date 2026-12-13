@@ -532,12 +532,17 @@ class SellingPolicyService {
     PricingSnapshot? locked,
     Customer? customer,
     required DateTime date,
+    int promotionBp = 0,
   }) async {
     if (locked != null) return LineCheck(snapshot: locked);
     if (priceListId == null) {
       final category = await categoryOf(customer);
+      // A product no price list prices (added by hand) is sold at the price
+      // typed: that is its price, not an exception. Only a list price
+      // replaced by hand is one.
+      final listed = (await quotes(product.id, customer: customer)).isNotEmpty;
       return LineCheck(
-        manualPrice: true,
+        manualPrice: listed,
         snapshot: PricingSnapshot(
             pricingType: category?.name, vatStatus: product.vatBasis, vatRateBp: product.vatRateBp),
       );
@@ -547,7 +552,9 @@ class SellingPolicyService {
       throw ValidationException('الصنف "${product.nameAr}" غير موجود في القائمة المختارة');
     }
     final list = quote.quote.priceList;
-    if (!PriceListService.inForce(list, date)) {
+    // An old invoice entered late (a past date) may use the list in force
+    // today, even if that list started after the invoice's date.
+    if (!PriceListService.inForce(list, date) && !PriceListService.inForce(list, DateTime.now())) {
       throw ValidationException('قائمة الأسعار المختارة غير سارية في تاريخ الفاتورة (${product.nameAr})');
     }
     final gross = lineAmount(qty, quote.listPrice);
@@ -558,7 +565,9 @@ class SellingPolicyService {
     final max = quote.policy?.maxDiscountBp;
     final manual = unitPrice != quote.listPrice;
     // A changed unit price is one exception already, not two.
-    final over = !manual && (max != null ? wholeBp > max : wholeBp - quote.totalBp > cashierMaxExtraBp);
+    // A promotion in force widens what may be given (its discount on top).
+    final over = !manual &&
+        (max != null ? wholeBp > max + promotionBp : wholeBp - quote.totalBp - promotionBp > cashierMaxExtraBp);
     return LineCheck(
       manualPrice: manual,
       overDiscountLimit: over,
